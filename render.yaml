@@ -1,0 +1,17 @@
+# One-click deploy of the proxy on Render (https://render.com/docs/blueprint-spec).
+services:
+  - type: web
+    name: tokenlens-proxy
+    runtime: node
+    rootDir: server
+    buildCommand: 'true'
+    startCommand: node src/server.mjs
+    healthCheckPath: /health
+    plan: free
+    envVars:
+      - key: COINGECKO_API_KEY
+        sync: false
+      - key: COINGECKO_PLAN
+        value: pro
+      - key: JUPITER_API_KEY
+        sync: false

@@ -1,0 +1,15 @@
+{
+  "name": "tokenlens-proxy",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Backend proxy for TokenLens. Keeps the Coingecko and Jupiter API keys off the device and turns raw market data into a plain-language risk report.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "dev": "node --watch --env-file-if-exists=.env src/server.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

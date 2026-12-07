@@ -1,0 +1,126 @@
+# TokenLens: scan before you buy
+
+A native Android app for Solana Seeker. Point the camera at a token QR code (or paste an address) and TokenLens tells you, in plain language, whether the token looks dangerous: who can still mint or freeze it, how much liquidity there is, how old the pool is, how concentrated the holders are, and whether people are mostly selling. If you still want it, you buy through your own wallet in one tap.
+
+Built for the **Seeker Mobile Apps** track of the Long Tail hackathon (Coingecko API x Superteam), started from the official `expo-web3js-wallet` Solana Mobile template.
+
+- APK: _add your GitHub release link here_
+- Demo video: _add your link here_
+
+## Screenshots
+
+_Add two to four screenshots or GIFs here before submitting (scanner, risk report, buy panel, wallet approval)._
+
+## How it works
+
+1. **Connect.** Sign in with your wallet through Mobile Wallet Adapter (Sign in with Solana).
+2. **Scan.** The camera reads a QR code. TokenLens understands bare mint addresses, Solana Pay URIs (`solana:...?spl-token=<mint>`) and links from explorers, DEXes and launchpads. You can also paste from the clipboard.
+3. **Read the verdict.** One coloured card says _No major red flags_, _Be careful_ or _High risk_, with a 0 to 100 safety score and a one-sentence reason. Below it, every check is explained without jargon, worst first.
+4. **Buy.** Pick an amount in SOL, see what you get and the price impact, and approve the swap in your wallet. For high-risk tokens you must tick an acknowledgement first.
+
+## How Coingecko API is used
+
+Coingecko API onchain data drives every part of the report. The app never calls Coingecko directly; the proxy in [`server/`](server) does, so the API key never ships in the APK.
+
+| Check in the app                                                             | Endpoint (`/onchain/networks/solana/...`) | Fields used                                                                                                                        |
+| ---------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Price, market cap, total liquidity                                           | `tokens/{address}`                        | `price_usd`, `market_cap_usd`, `fdv_usd`, `total_reserve_in_usd`, `volume_usd.h24`                                                 |
+| Mint authority, freeze authority, honeypot flag, developer holding, GT score | `tokens/{address}/info`                   | `mint_authority`, `freeze_authority`, `is_honeypot`, `developer_holding_percentage`, `gt_score`, `holders.distribution_percentage` |
+| Pool age, liquidity per pool, liquidity lock                                 | `tokens/{address}/pools?include=dex`      | `pool_created_at`, `reserve_in_usd`, `locked_liquidity_percentage`                                                                 |
+| Largest holders                                                              | `tokens/{address}/top_holders`            | `holders[].percentage`, `holders[].address`                                                                                        |
+| Sell pressure                                                                | `pools/{pool}/trades?token={address}`     | `kind`, `volume_in_usd` over the last 300 trades                                                                                   |
+
+The scoring logic is in [`server/src/risk.mjs`](server/src/risk.mjs) and is unit tested in [`server/test/risk.test.mjs`](server/test/risk.test.mjs). If an endpoint is unavailable (for example `top_holders` on a plan that does not include it), that check is reported as "unknown" and lowers the score slightly; it is never shown as a pass.
+
+Data is attributed on every screen that shows it, following the [attribution guide](https://brand.coingecko.com/resources/attribution-guide): see [`components/scan/coingecko-attribution.tsx`](components/scan/coingecko-attribution.tsx).
+
+## How Solana Mobile is used
+
+- **Template.** Scaffolded from the official `expo-web3js-wallet` template (`npx solana-mobile@latest create`).
+- **Mobile Wallet Adapter.** Connection and Sign in with Solana go through `@wallet-ui/react-native-web3js` (`components/auth/auth-provider.tsx`). The buy flow signs a swap transaction with `signTransaction` over MWA (`components/scan/use-buy-token.ts`).
+- **Swap.** The proxy asks Jupiter's Swap API for an order (SOL to the scanned token), the wallet signs it, and the proxy submits the signed transaction to Jupiter's `/execute`, which lands and confirms it on mainnet.
+- **Phone-only features.** Camera QR scanning with torch (`expo-camera`), haptic feedback on scan and on swap result, clipboard paste, and local scan history.
+- **Native app.** Expo / React Native with a native Android build. It is not a wrapped web app.
+
+## Project layout
+
+```
+app/                    Expo Router screens (sign-in, scan, wallet, settings)
+components/scan/        Scanner, risk report, buy panel, attribution
+lib/                    API client, QR/address parsing, formatters
+server/                 Zero-dependency Node proxy (Coingecko API + Jupiter)
+```
+
+## Setup
+
+You need Node 20 or newer. You do not need Android Studio: the APK is built in the cloud with EAS.
+
+### 1. Run or deploy the proxy
+
+```bash
+cd server
+cp .env.example .env        # then paste your Coingecko API key into .env
+npm run dev                 # http://localhost:8787
+npm test                    # unit tests
+```
+
+Check it: `curl http://localhost:8787/v1/scan/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN`
+
+To deploy, push this repo to GitHub and create a Render Blueprint from it (`render.yaml` is included), or use the `server/Dockerfile` on any host. Set `COINGECKO_API_KEY` in the host's environment settings. The app needs the proxy on an `https://` URL.
+
+| Variable            | Required | Purpose                                                  |
+| ------------------- | -------- | -------------------------------------------------------- |
+| `COINGECKO_API_KEY` | yes      | Your Coingecko API key                                   |
+| `COINGECKO_PLAN`    | no       | `pro` (default; Analyst and other paid plans) or `demo`  |
+| `JUPITER_API_KEY`   | no       | Raises Jupiter's rate limit; keyless works at a low rate |
+| `PORT`              | no       | Defaults to `8787`                                       |
+
+### 2. Build the APK
+
+```bash
+npm install
+npm install -g eas-cli
+eas login                   # free Expo account
+eas init                    # links the project
+```
+
+Open `eas.json` and replace `https://REPLACE-WITH-YOUR-PROXY.onrender.com` with your deployed proxy URL, then:
+
+```bash
+npm run build:apk           # eas build --platform android --profile preview
+```
+
+EAS prints a link to the finished `.apk`. Attach it to a GitHub release and link it at the top of this README.
+
+For local development with a device or emulator, copy `.env.example` to `.env` and run `eas build --profile development --platform android` once, install that build, then `npm run dev`.
+
+### 3. Test the wallet flow
+
+Install the APK on a Seeker, any Android phone, or an emulator, together with a Mobile Wallet Adapter wallet (on Seeker, the built-in Seed Vault Wallet; elsewhere Phantom, Solflare, or the Solana Mobile [Fake Wallet](https://docs.solanamobile.com/) for testing).
+
+- **Connect and sign:** open the app, tap _Connect wallet_, approve the sign-in message.
+- **Scan:** tap _Scan QR code_, or paste `JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN`.
+- **Buy:** needs a wallet with a little mainnet SOL. Pick 0.01 SOL and approve in the wallet.
+- **Devnet:** Settings lets you switch to Devnet; the Wallet tab then supports airdrop and send for testing signing without real funds. Token reports and swaps are mainnet only.
+
+## Checks
+
+```bash
+npm run typecheck           # TypeScript
+npm run lint:check          # ESLint
+npm run test:server         # proxy and risk engine unit tests
+```
+
+## Security notes
+
+- No API key is bundled in the app. `EXPO_PUBLIC_*` values are public by design and hold only the proxy URL.
+- `.env` files are git-ignored; only `.env.example` files are committed.
+- The proxy validates every address, rate limits per IP, caches reports briefly, and only forwards the specific Coingecko and Jupiter calls the app needs.
+
+## Disclaimer
+
+TokenLens surfaces risk signals from public market data. It cannot detect every scam and is not financial advice. A token with no red flags can still go to zero.
+
+## Built during the hackathon
+
+Everything outside the template's wallet scaffolding was written for Long Tail (from 1 December 2026): the scanner, the risk engine and proxy, the report UI and the buy flow.

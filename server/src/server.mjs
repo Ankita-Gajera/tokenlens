@@ -1,0 +1,48 @@
+import { createServer } from 'node:http'
+import { createApp } from './app.mjs'
+import { createCoingecko } from './coingecko.mjs'
+import { createJupiter } from './jupiter.mjs'
+
+const { COINGECKO_API_KEY, COINGECKO_PLAN = 'pro', JUPITER_API_KEY, PORT = '8787' } = process.env
+
+if (!COINGECKO_API_KEY) {
+  console.warn('COINGECKO_API_KEY is not set. Requests will be keyless and heavily rate limited.')
+}
+
+const handle = createApp({
+  coingecko: createCoingecko({ apiKey: COINGECKO_API_KEY, plan: COINGECKO_API_KEY ? COINGECKO_PLAN : 'demo' }),
+  jupiter: createJupiter({ apiKey: JUPITER_API_KEY }),
+})
+
+const server = createServer(async (req, res) => {
+  try {
+    const chunks = []
+    let size = 0
+    for await (const chunk of req) {
+      size += chunk.length
+      if (size > 16_384) {
+        res.writeHead(413).end()
+        return
+      }
+      chunks.push(chunk)
+    }
+    const hasBody = req.method !== 'GET' && req.method !== 'HEAD'
+    const request = new Request(`http://${req.headers.host ?? 'localhost'}${req.url}`, {
+      method: req.method,
+      headers: { 'content-type': req.headers['content-type'] ?? 'application/json' },
+      body: hasBody ? Buffer.concat(chunks) : undefined,
+    })
+    const forwarded = String(req.headers['x-forwarded-for'] ?? '')
+      .split(',')[0]
+      .trim()
+    const response = await handle(request, { ip: forwarded || req.socket.remoteAddress || 'unknown' })
+    res.writeHead(response.status, Object.fromEntries(response.headers))
+    res.end(Buffer.from(await response.arrayBuffer()))
+  } catch (error) {
+    console.error(error)
+    if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ error: 'Unexpected server error.' }))
+  }
+})
+
+server.listen(Number(PORT), () => console.log(`tokenlens-proxy listening on :${PORT}`))
