@@ -94,3 +94,45 @@ test('icon endpoint serves the PNG for the wallet connect screen', async () => {
   const withoutIcon = createApp({ coingecko: {}, jupiter: {} })
   assert.equal((await withoutIcon(new Request('http://x/icon.png'))).status, 404)
 })
+
+test('order endpoint: pay with SKR, reject unknown pay tokens and paying with the token being bought', async () => {
+  const seen = []
+  const jupiter = {
+    order: async (args) => {
+      seen.push(args)
+      return { transaction: 'AQ==', requestId: 'r' }
+    },
+  }
+  const handle = createApp({ coingecko: {}, jupiter })
+  const taker = '11111111111111111111111111111111'
+  const SKR = 'SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3'
+  assert.equal(
+    (await handle(new Request(`http://x/v1/order?mint=${MINT}&taker=${taker}&amount=100000000&pay=SKR`))).status,
+    200,
+  )
+  assert.equal(seen[0].inputMint, SKR)
+  assert.equal(seen[0].amountLamports, 100000000)
+  // Old app builds send `lamports` and no `pay`: still SOL.
+  assert.equal((await handle(new Request(`http://x/v1/order?mint=${MINT}&taker=${taker}&lamports=1000`))).status, 200)
+  assert.equal(seen[1].inputMint, SOL_MINT)
+  assert.equal(
+    (await handle(new Request(`http://x/v1/order?mint=${MINT}&taker=${taker}&amount=10&pay=DOGE`))).status,
+    400,
+  )
+  assert.equal(
+    (await handle(new Request(`http://x/v1/order?mint=${SKR}&taker=${taker}&amount=10&pay=SKR`))).status,
+    400,
+  )
+})
+
+test('order: sends the chosen input mint to Jupiter', async () => {
+  const { fetchImpl, calls } = fakeFetch([ORDER_OK])
+  const jupiter = createJupiter({ fetchImpl, sleep: async () => {} })
+  await jupiter.order({
+    inputMint: 'SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3',
+    outputMint: MINT,
+    amountLamports: 5,
+    taker: TAKER,
+  })
+  assert.equal(new URL(calls[0].url).searchParams.get('inputMint'), 'SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3')
+})

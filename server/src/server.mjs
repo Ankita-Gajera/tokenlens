@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { createApp } from './app.mjs'
 import { createCoingecko } from './coingecko.mjs'
 import { createJupiter } from './jupiter.mjs'
+import { createSeeker } from './seeker.mjs'
 import { createSolana, PUBLIC_RPC } from './solana.mjs'
 
 const { COINGECKO_API_KEY, COINGECKO_PLAN = 'pro', JUPITER_API_KEY, SOLANA_RPC_URL, PORT = '8787' } = process.env
@@ -11,10 +12,13 @@ if (!COINGECKO_API_KEY) {
   console.warn('COINGECKO_API_KEY is not set. Requests will be keyless and heavily rate limited.')
 }
 
+const solana = createSolana({ urls: [SOLANA_RPC_URL, PUBLIC_RPC] })
+
 const handle = createApp({
   coingecko: createCoingecko({ apiKey: COINGECKO_API_KEY, plan: COINGECKO_API_KEY ? COINGECKO_PLAN : 'demo' }),
   jupiter: createJupiter({ apiKey: JUPITER_API_KEY }),
-  solana: createSolana({ urls: [SOLANA_RPC_URL, PUBLIC_RPC] }),
+  solana,
+  seeker: createSeeker({ rpc: solana.rpc }),
   icon: readIcon(),
 })
 

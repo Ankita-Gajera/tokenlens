@@ -1,11 +1,11 @@
 /**
- * Minimal Solana JSON-RPC reader for wallet balances. Tries each endpoint in order, so a
- * private RPC (SOLANA_RPC_URL, key kept on the server) can be backed by the public one.
+ * Minimal Solana JSON-RPC client. Tries each endpoint in order, so a private RPC
+ * (SOLANA_RPC_URL, key kept on the server) can be backed by the public one.
  */
 import { UpstreamError } from './coingecko.mjs'
 
-const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
-const TOKEN_2022_PROGRAM = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
+export const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
+export const TOKEN_2022_PROGRAM = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
 export const PUBLIC_RPC = 'https://api.mainnet-beta.solana.com'
 
 /** Sum balances per mint, skipping empty accounts and NFTs (indivisible tokens have no market). */
@@ -21,6 +21,34 @@ export function parseHoldings(tokenAccountLists) {
     }
   }
   return [...amounts].map(([mint, amount]) => ({ mint, amount }))
+}
+
+/** One row per token account, with everything needed to burn and close it. */
+export function parseTokenAccounts(entries, program) {
+  const rows = []
+  for (const entry of entries ?? []) {
+    const info = entry?.account?.data?.parsed?.info
+    if (!entry?.pubkey || !info?.mint) continue
+    rows.push({
+      pubkey: entry.pubkey,
+      mint: info.mint,
+      program,
+      amount: String(info.tokenAmount?.amount ?? '0'),
+      decimals: Number(info.tokenAmount?.decimals ?? 0),
+      uiAmount: Number(info.tokenAmount?.uiAmount ?? 0),
+      lamports: Number(entry.account?.lamports ?? 0),
+      frozen: info.state === 'frozen',
+      // Accounts whose close authority is someone else cannot be closed by the owner.
+      closeAuthority: info.closeAuthority ?? null,
+      // Token-2022 accounts holding withheld fees or confidential balances cannot simply be closed.
+      blocked: (info.extensions ?? []).some(
+        (ext) =>
+          ext?.extension === 'confidentialTransferAccount' ||
+          (ext?.extension === 'transferFeeAmount' && Number(ext?.state?.withheldAmount ?? 0) > 0),
+      ),
+    })
+  }
+  return rows
 }
 
 export function createSolana({ urls, fetchImpl = fetch, timeoutMs = 12000 }) {
@@ -40,30 +68,75 @@ export function createSolana({ urls, fetchImpl = fetch, timeoutMs = 12000 }) {
     return body.result
   }
 
-  async function readFrom(url, address) {
-    const [balance, legacy, token2022] = await Promise.all([
-      call(url, 'getBalance', [address]),
-      call(url, 'getTokenAccountsByOwner', [address, { programId: TOKEN_PROGRAM }, { encoding: 'jsonParsed' }]),
-      call(url, 'getTokenAccountsByOwner', [address, { programId: TOKEN_2022_PROGRAM }, { encoding: 'jsonParsed' }]),
-    ])
-    return {
-      solAmount: Number(balance?.value ?? 0) / 1e9,
-      holdings: parseHoldings([legacy?.value, token2022?.value]),
+  /** Run `fn(url)` against each endpoint until one succeeds. */
+  async function withFallback(fn) {
+    let lastError = new UpstreamError(502, 'No Solana RPC endpoint is configured')
+    for (const url of endpoints) {
+      try {
+        return await fn(url)
+      } catch (error) {
+        lastError = error
+      }
     }
+    throw lastError
   }
 
+  const tokenAccountsFrom = (url, address, program) =>
+    call(url, 'getTokenAccountsByOwner', [address, { programId: program }, { encoding: 'jsonParsed' }])
+
   return {
+    /** Raw JSON-RPC call with endpoint fallback. */
+    rpc: (method, params) => withFallback((url) => call(url, method, params)),
+
     /** SOL and token balances of any wallet. Throws when every endpoint refuses. */
-    async readHoldings(address) {
-      let lastError = new UpstreamError(502, 'No Solana RPC endpoint is configured')
-      for (const url of endpoints) {
-        try {
-          return await readFrom(url, address)
-        } catch (error) {
-          lastError = error
+    readHoldings: (address) =>
+      withFallback(async (url) => {
+        const [balance, legacy, token2022] = await Promise.all([
+          call(url, 'getBalance', [address]),
+          tokenAccountsFrom(url, address, TOKEN_PROGRAM),
+          tokenAccountsFrom(url, address, TOKEN_2022_PROGRAM),
+        ])
+        return {
+          solAmount: Number(balance?.value ?? 0) / 1e9,
+          holdings: parseHoldings([legacy?.value, token2022?.value]),
         }
-      }
-      throw lastError
-    },
+      }),
+
+    /** Every token account of a wallet, from both token programs. */
+    tokenAccounts: (address) =>
+      withFallback(async (url) => {
+        const [legacy, token2022] = await Promise.all([
+          tokenAccountsFrom(url, address, TOKEN_PROGRAM),
+          tokenAccountsFrom(url, address, TOKEN_2022_PROGRAM),
+        ])
+        return [
+          ...parseTokenAccounts(legacy?.value, TOKEN_PROGRAM),
+          ...parseTokenAccounts(token2022?.value, TOKEN_2022_PROGRAM),
+        ]
+      }),
+
+    /** A recent blockhash plus the slot it was read at (Mobile Wallet Adapter's minContextSlot). */
+    latestBlockhash: () =>
+      withFallback(async (url) => {
+        const result = await call(url, 'getLatestBlockhash', [{ commitment: 'confirmed' }])
+        return {
+          blockhash: result.value.blockhash,
+          lastValidBlockHeight: result.value.lastValidBlockHeight,
+          minContextSlot: result.context.slot,
+        }
+      }),
+
+    /** Confirmation state of up to 20 transaction signatures. */
+    signatureStatuses: (signatures) =>
+      withFallback(async (url) => {
+        const result = await call(url, 'getSignatureStatuses', [signatures, { searchTransactionHistory: true }])
+        return signatures.map((signature, index) => {
+          const status = result?.value?.[index]
+          if (!status) return { signature, status: 'pending', error: null }
+          if (status.err) return { signature, status: 'failed', error: JSON.stringify(status.err) }
+          const done = status.confirmationStatus === 'confirmed' || status.confirmationStatus === 'finalized'
+          return { signature, status: done ? 'confirmed' : 'pending', error: null }
+        })
+      }),
   }
 }

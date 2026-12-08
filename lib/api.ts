@@ -87,6 +87,47 @@ export interface XrayReport {
   fetchedAt: string
 }
 
+export interface CleanupCandidate {
+  pubkey: string
+  mint: string
+  program: string
+  /** Raw token amount in the smallest unit, as a string (can exceed 2^53). */
+  amount: string
+  decimals: number
+  uiAmount: number
+  lamports: number
+  kind: 'empty' | 'no_market'
+}
+
+export interface CleanupInfo {
+  candidates: CleanupCandidate[]
+  totalLamports: number
+  pricingUnavailable: boolean
+  moreAvailable: boolean
+}
+
+export interface TxStatus {
+  signature: string
+  status: 'pending' | 'confirmed' | 'failed'
+  error: string | null
+}
+
+export interface SeekerNonce {
+  domain: string
+  uri: string
+  nonce: string
+  statement: string
+  issuedAt: string
+  expirationTime: string
+}
+
+export type SeekerResult =
+  | { verified: true; mint: string }
+  | {
+      verified: false
+      reason: 'no_sgt' | 'bad_signature' | 'expired_nonce' | 'wrong_domain' | 'wrong_address' | 'invalid_address'
+    }
+
 export interface ScanReport {
   address: string
   found: boolean
@@ -194,15 +235,29 @@ export const api = {
   scan: (address: string) => request<ScanReport>(`/v1/scan/${address}`),
   /** The server reads the wallet from Solana itself. Fails with code `rpc_unavailable` if it cannot. */
   xrayAddress: (address: string) =>
-    request<{ empty: true } | { empty: false; skipped: number; report: XrayReport }>(`/v1/xray/${address}`),
+    request<{ empty: true } | { empty: false; skipped: number; report: XrayReport; seekerVerified?: boolean }>(
+      `/v1/xray/${address}`,
+    ),
   xray: (input: { holdings: { mint: string; amount: number }[]; solAmount: number }) =>
     request<XrayReport>('/v1/xray', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(input),
     }),
-  order: (input: { mint: string; taker: string; lamports: number }) =>
-    request<SwapOrder>(`/v1/order?mint=${input.mint}&taker=${input.taker}&lamports=${input.lamports}`),
+  seekerNonce: () => request<SeekerNonce>('/v1/seeker/nonce'),
+  seekerVerify: (input: { address: string; signedMessage: string; signature: string }) =>
+    request<SeekerResult>('/v1/seeker/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  cleanup: (address: string) => request<CleanupInfo>(`/v1/cleanup/${address}`),
+  blockhash: () =>
+    request<{ blockhash: string; lastValidBlockHeight: number; minContextSlot: number }>('/v1/blockhash'),
+  txStatus: (signatures: string[]) =>
+    request<{ statuses: TxStatus[] }>(`/v1/tx-status?signatures=${signatures.join(',')}`),
+  order: (input: { mint: string; taker: string; amount: number; pay: 'SOL' | 'SKR' }) =>
+    request<SwapOrder>(`/v1/order?mint=${input.mint}&taker=${input.taker}&amount=${input.amount}&pay=${input.pay}`),
   execute: (input: { signedTransaction: string; requestId: string }) =>
     request<SwapResult>('/v1/execute', {
       method: 'POST',

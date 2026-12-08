@@ -20,7 +20,9 @@ _Add two to four screenshots or GIFs here before submitting (scanner, risk repor
 3. **Read the verdict.** One coloured card says _No major red flags_, _Be careful_ or _High risk_, with a 0 to 100 safety score and a one-sentence reason. Below it, every check is explained without jargon, worst first.
 4. **See the market.** A touch-to-read price chart for the last three days, the biggest recent buys and sells, and a warning when one wallet is doing most of the selling.
 5. **X-ray a wallet.** Paste or scan any wallet address (or use your own) and TokenLens checks every token in it at once, showing how much of the wallet's value sits in high-risk tokens. It is read-only: balances are read from Solana and nothing is signed.
-6. **Buy.** Pick an amount in SOL, see what you get and the price impact, and approve the swap in your wallet. For high-risk tokens you must tick an acknowledgement first.
+6. **Clean up your wallet.** In your own wallet's X-ray, TokenLens finds empty token accounts and spam tokens that have no market anywhere. You choose what to remove; it burns the spam, closes the accounts and returns the rent (about 0.002 SOL each) to you, in transactions your wallet signs and sends.
+7. **Seeker.** One-tap SKR check on the home screen, pay with SOL or SKR when buying, and Seeker Genesis Token verification in Settings: a signed sign-in proves you own the wallet, the server checks the token onchain, and verified Seeker owners get a deeper X-ray (25 tokens fully checked instead of 10).
+8. **Buy.** Pick an amount in SOL, see what you get and the price impact, and approve the swap in your wallet. For high-risk tokens you must tick an acknowledgement first.
 
 ## How Coingecko API is used
 
@@ -43,6 +45,9 @@ Data is attributed on every screen that shows it, following the [attribution gui
 - **Template.** Scaffolded from the official `expo-web3js-wallet` template (`npx solana-mobile@latest create`).
 - **Mobile Wallet Adapter.** Connection and Sign in with Solana go through `@wallet-ui/react-native-web3js` (`components/auth/auth-provider.tsx`). The buy flow signs a swap transaction with `signTransaction` over MWA (`components/scan/use-buy-token.ts`).
 - **Onchain data.** Wallet X-ray reads SOL and SPL token balances (Token and Token-2022 programs) for any address directly from Solana RPC (`components/xray/use-xray.ts`), then values and risk-checks them with Coingecko API data.
+- **Wallet clean-up.** Builds SPL Token and Token-2022 `BurnChecked` and `CloseAccount` instructions (`lib/cleanup-tx.ts`) and sends them with Mobile Wallet Adapter's `signAndSendTransactions`; the rent returns to the owner. Only empty accounts and tokens with no market are offered, and burning needs an explicit confirmation.
+- **Seeker Genesis Token.** Sign In With Solana with a single-use server nonce, signature verified on the server (ed25519), then an onchain check that the wallet holds a Token-2022 token in the Seeker Genesis group (`server/src/seeker.mjs`), following Solana Mobile's "detecting Seeker users" guide.
+- **SKR.** SKR can be scanned in one tap and used to pay for swaps (Jupiter routes SKR to the chosen token).
 - **Swap.** The proxy asks Jupiter's Swap API for an order (SOL to the scanned token), the wallet signs it, and the proxy submits the signed transaction to Jupiter's `/execute`, which lands and confirms it on mainnet.
 - **Phone-only features.** Camera QR scanning with torch (`expo-camera`), haptic feedback on scan and on swap result, clipboard paste, and local scan history.
 - **Native app.** Expo / React Native with a native Android build. It is not a wrapped web app.

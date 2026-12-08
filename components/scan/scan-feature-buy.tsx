@@ -15,13 +15,15 @@ import { formatTokenAmount } from '@/lib/format'
 import { formatError } from '@/utils/format-error'
 import { ScanUiCard } from './scan-ui-card'
 import { useBuyToken, useSwapQuote } from './use-buy-token'
-
-const PRESETS = [0.01, 0.05, 0.1, 0.5]
+import { PAY_TOKENS, type PayToken, SKR_MINT } from '@/constants/tokens'
 
 export function ScanFeatureBuy({ report }: { report: ScanReport }) {
   const { account } = useMobileWallet()
   const { selectedCluster, getExplorerUrl } = useCluster()
-  const [sol, setSol] = useState(PRESETS[0])
+  const canPaySkr = report.address !== SKR_MINT
+  const [pay, setPay] = useState<PayToken>('SOL')
+  const [amount, setAmount] = useState(PAY_TOKENS.SOL.presets[0])
+  const presets = PAY_TOKENS[pay].presets
   const [acknowledged, setAcknowledged] = useState(false)
   const textColor = useThemeColor({}, 'text')
   const borderColor = useThemeColor({}, 'border')
@@ -30,7 +32,7 @@ export function ScanFeatureBuy({ report }: { report: ScanReport }) {
   const highRisk = report.verdict.level === 'high'
   const symbol = report.symbol ? `$${report.symbol}` : 'this token'
 
-  const quote = useSwapQuote({ mint: report.address, sol, enabled: onMainnet })
+  const quote = useSwapQuote({ mint: report.address, amount, pay, enabled: onMainnet })
   const buy = useBuyToken({ mint: report.address })
 
   if (!onMainnet) {
@@ -84,23 +86,49 @@ export function ScanFeatureBuy({ report }: { report: ScanReport }) {
 
   return (
     <ScanUiCard title={`Buy ${symbol}`}>
+      {canPaySkr ? (
+        <View style={styles.payRow}>
+          <AppText style={styles.note}>Pay with</AppText>
+          {(['SOL', 'SKR'] as PayToken[]).map((token) => {
+            const selected = token === pay
+            return (
+              <Pressable
+                key={token}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                disabled={buy.isPending}
+                onPress={() => {
+                  setPay(token)
+                  setAmount(PAY_TOKENS[token].presets[0])
+                }}
+                style={[
+                  styles.payChip,
+                  { borderColor: selected ? textColor : borderColor, borderWidth: selected ? 2 : 1 },
+                ]}
+              >
+                <AppText style={styles.strong}>{token}</AppText>
+              </Pressable>
+            )
+          })}
+        </View>
+      ) : null}
       <View style={styles.presets}>
-        {PRESETS.map((value) => {
-          const selected = value === sol
+        {presets.map((value) => {
+          const selected = value === amount
           return (
             <Pressable
               key={value}
               accessibilityRole="radio"
               accessibilityState={{ selected }}
               disabled={buy.isPending}
-              onPress={() => setSol(value)}
+              onPress={() => setAmount(value)}
               style={[
                 styles.preset,
                 { borderColor: selected ? textColor : borderColor, borderWidth: selected ? 2 : 1 },
               ]}
             >
-              <AppText style={styles.strong}>{value}</AppText>
-              <AppText style={styles.note}>SOL</AppText>
+              <AppText style={styles.strong}>{value.toLocaleString('en-US')}</AppText>
+              <AppText style={styles.note}>{pay}</AppText>
             </Pressable>
           )
         })}
@@ -160,7 +188,7 @@ export function ScanFeatureBuy({ report }: { report: ScanReport }) {
         style={{ opacity: canBuy ? 1 : 0.4 }}
         onPress={() => {
           buy.mutate(
-            { sol },
+            { amount, pay },
             {
               onSuccess: () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
               onError: () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error),
@@ -168,7 +196,7 @@ export function ScanFeatureBuy({ report }: { report: ScanReport }) {
           )
         }}
       >
-        {buy.isPending ? 'Waiting for wallet…' : `Buy with ${sol} SOL`}
+        {buy.isPending ? 'Waiting for wallet…' : `Buy with ${amount.toLocaleString('en-US')} ${pay}`}
       </AppButton>
       <AppText style={[styles.note, { textAlign: 'center' }]}>
         Your wallet asks you to approve the swap. Routed by Jupiter. Not financial advice.
@@ -180,6 +208,8 @@ export function ScanFeatureBuy({ report }: { report: ScanReport }) {
 const styles = StyleSheet.create({
   row: { alignItems: 'center', flexDirection: 'row', gap: 10 },
   presets: { flexDirection: 'row', gap: 8 },
+  payRow: { alignItems: 'center', flexDirection: 'row', gap: 8 },
+  payChip: { alignItems: 'center', borderRadius: 18, minHeight: 36, justifyContent: 'center', paddingHorizontal: 16 },
   preset: {
     alignItems: 'center',
     borderRadius: 12,

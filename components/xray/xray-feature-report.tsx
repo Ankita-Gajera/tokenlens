@@ -14,6 +14,7 @@ import { isSolanaAddress } from '@/lib/parse-scan'
 import { ellipsify } from '@/utils/ellipsify'
 import { formatError } from '@/utils/format-error'
 import { useXray } from './use-xray'
+import { XrayCleanup } from './xray-cleanup'
 
 const LEVEL_ORDER = { high: 0, medium: 1, unknown: 2, low: 3 } as const
 
@@ -150,7 +151,7 @@ export function XrayFeatureReport({ address }: { address: string }) {
     )
   }
 
-  const { report, skipped } = query.data
+  const { report, skipped, seekerVerified } = query.data
   const tokens = [...report.tokens].sort((a, b) => {
     const rank = (t: XrayToken) => (t.verdict ? LEVEL_ORDER[t.verdict.level] : t.isNative ? 4 : 5)
     return rank(a) - rank(b) || (b.valueUsd ?? -1) - (a.valueUsd ?? -1)
@@ -170,7 +171,13 @@ export function XrayFeatureReport({ address }: { address: string }) {
         refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
       >
         <AppText style={styles.small}>Wallet {ellipsify(address, 6)} · read-only</AppText>
+        {seekerVerified ? (
+          <View style={styles.seekerBadge}>
+            <AppText style={styles.seekerText}>Seeker verified · {report.scannedCount} tokens fully checked</AppText>
+          </View>
+        ) : null}
         <Summary report={report} />
+        <XrayCleanup address={address} onDone={() => void query.refetch()} />
         <ScanUiCard title={`Holdings (${tokens.length})`}>
           {tokens.map((token) => (
             <TokenRow key={token.mint} token={token} />
@@ -189,6 +196,14 @@ export function XrayFeatureReport({ address }: { address: string }) {
 
 const styles = StyleSheet.create({
   center: { alignItems: 'center', flex: 1, gap: 14, justifyContent: 'center', padding: 28 },
+  seekerBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#2f7fd8',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  seekerText: { color: 'white', fontSize: 13, fontWeight: '700', lineHeight: 18 },
   centerText: { fontSize: 14, lineHeight: 20, opacity: 0.7, textAlign: 'center' },
   content: { gap: 14, padding: 16, paddingBottom: 48 },
   muted: { fontSize: 13, lineHeight: 18, opacity: 0.65 },

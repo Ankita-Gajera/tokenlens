@@ -5,14 +5,21 @@
  *   GET  /health
  *   GET  /icon.png                    -> app icon shown by the wallet when connecting
  *   GET  /v1/scan/:address           -> plain-language risk report (Coingecko API)
- *   GET  /v1/order?mint&lamports&taker[&slippageBps] -> quote + unsigned swap tx (Jupiter)
+ *   GET  /v1/order?mint&amount&taker[&pay=SOL|SKR][&slippageBps] -> quote + unsigned swap tx (Jupiter)
+ *        (`lamports` is accepted as the old name for `amount`; amounts are in the pay token's smallest unit)
  *   GET  /v1/xray/:address           -> read a wallet from Solana and risk-check its holdings
  *   POST /v1/xray {holdings:[{mint, amount}], solAmount} -> risk overview of a whole wallet
+ *   GET  /v1/cleanup/:address        -> empty token accounts and no-market tokens the owner can close
+ *   GET  /v1/blockhash               -> recent blockhash and minContextSlot for wallet signing
+ *   GET  /v1/tx-status?signatures=a,b -> confirmation state of transactions
+ *   GET  /v1/seeker/nonce            -> single-use Sign In With Solana payload
+ *   POST /v1/seeker/verify {address, signedMessage, signature} -> Seeker Genesis Token check
+ *   GET  /v1/seeker/mint/:mint       -> whether a mint is a Seeker Genesis Token
  *   POST /v1/execute {signedTransaction, requestId}  -> lands the signed swap (Jupiter)
  */
 import { isSolanaAddress } from './address.mjs'
 import { UpstreamError } from './coingecko.mjs'
-import { SOL_MINT } from './jupiter.mjs'
+import { SKR_MINT, SOL_MINT } from './jupiter.mjs'
 import { buildReport } from './risk.mjs'
 
 const json = (status, body, headers = {}) =>
@@ -35,8 +42,11 @@ export function createApp({
   coingecko,
   jupiter,
   solana = null,
+  seeker = null,
   icon = null,
   xrayScanLimit = 10,
+  seekerScanLimit = 25,
+  cleanupLimit = 40,
   xrayMinValueUsd = 1,
   cacheTtlMs = 45_000,
   rateLimitPerMinute = 40,
@@ -116,7 +126,7 @@ export function createApp({
    * Wallet X-ray: price every holding in one or two calls, then run the full risk scan
    * on the most valuable ones. Read-only: the app sends public balances, nothing is signed.
    */
-  async function xray(holdings, solAmount) {
+  async function xray(holdings, solAmount, scanLimit = xrayScanLimit) {
     const amounts = new Map()
     for (const holding of holdings) amounts.set(holding.mint, (amounts.get(holding.mint) ?? 0) + holding.amount)
     if (solAmount > 0) amounts.set(SOL_MINT, (amounts.get(SOL_MINT) ?? 0) + solAmount)
@@ -165,7 +175,7 @@ export function createApp({
 
     const toScan = tokens
       .filter((t) => t.listed && !t.isNative && (t.valueUsd ?? 0) >= xrayMinValueUsd)
-      .slice(0, xrayScanLimit)
+      .slice(0, scanLimit)
     await mapLimited(toScan, 3, async (token) => {
       try {
         const report = await scan(token.mint)
@@ -189,6 +199,48 @@ export function createApp({
       unlistedCount: tokens.filter((t) => !t.listed).length,
       tokens,
       fetchedAt: new Date(now()).toISOString(),
+    }
+  }
+
+  /**
+   * Wallet clean-up candidates. Two kinds only: empty token accounts (closing them returns the
+   * rent to the owner) and tokens with no market on any DEX Coingecko tracks (typically spam
+   * airdrops). Anything with a market, NFTs, frozen accounts and accounts the owner cannot close
+   * are never offered.
+   */
+  async function cleanup(address) {
+    const accounts = await solana.tokenAccounts(address)
+    const closable = accounts.filter(
+      (a) => !a.frozen && !a.blocked && (a.closeAuthority === null || a.closeAuthority === address),
+    )
+    const empty = closable.filter((a) => a.amount === '0')
+    const holding = closable.filter((a) => a.amount !== '0' && a.decimals > 0)
+
+    let pricingUnavailable = false
+    const listed = new Set()
+    const mints = [...new Set(holding.map((a) => a.mint))].slice(0, 150)
+    try {
+      for (let i = 0; i < mints.length; i += 50) {
+        const page = await coingecko.tokensMulti(mints.slice(i, i + 50))
+        for (const item of page?.data ?? []) if (item.attributes?.address) listed.add(item.attributes.address)
+      }
+    } catch {
+      // Without market data we cannot tell spam from real tokens, so only empty accounts are offered.
+      pricingUnavailable = true
+    }
+    const noMarket = pricingUnavailable ? [] : holding.filter((a) => mints.includes(a.mint) && !listed.has(a.mint))
+
+    const candidates = [
+      ...empty.map((a) => ({ ...a, kind: 'empty' })),
+      ...noMarket.map((a) => ({ ...a, kind: 'no_market' })),
+    ]
+      .slice(0, cleanupLimit)
+      .map(({ closeAuthority, blocked, frozen, ...rest }) => rest)
+    return {
+      candidates,
+      totalLamports: candidates.reduce((sum, c) => sum + c.lamports, 0),
+      pricingUnavailable,
+      moreAvailable: empty.length + noMarket.length > candidates.length,
     }
   }
 
@@ -227,17 +279,24 @@ export function createApp({
       if (path === '/v1/order' && request.method === 'GET') {
         const mint = url.searchParams.get('mint')
         const taker = url.searchParams.get('taker')
-        const lamports = Number(url.searchParams.get('lamports'))
+        const lamports = Number(url.searchParams.get('amount') ?? url.searchParams.get('lamports'))
+        const pay = (url.searchParams.get('pay') ?? 'SOL').toUpperCase()
+        const inputMint = { SOL: SOL_MINT, SKR: SKR_MINT }[pay]
+        if (!inputMint) return json(400, { error: 'pay must be SOL or SKR.' })
+        if (inputMint === mint) return json(400, { error: 'You cannot pay with the token you are buying.' })
         const slippageRaw = url.searchParams.get('slippageBps')
         const slippageBps = slippageRaw === null ? undefined : Number(slippageRaw)
         if (!isSolanaAddress(mint) || !isSolanaAddress(taker))
           return json(400, { error: 'mint and taker must be Solana addresses.' })
         if (!Number.isSafeInteger(lamports) || lamports <= 0)
-          return json(400, { error: 'lamports must be a positive integer.' })
+          return json(400, { error: 'amount must be a positive integer.' })
         if (slippageBps !== undefined && (!Number.isInteger(slippageBps) || slippageBps < 1 || slippageBps > 5000)) {
           return json(400, { error: 'slippageBps must be between 1 and 5000.' })
         }
-        return json(200, await jupiter.order({ outputMint: mint, amountLamports: lamports, taker, slippageBps }))
+        return json(
+          200,
+          await jupiter.order({ inputMint, outputMint: mint, amountLamports: lamports, taker, slippageBps }),
+        )
       }
 
       const xrayMatch = path.match(/^\/v1\/xray\/([^/]+)$/)
@@ -254,8 +313,14 @@ export function createApp({
         }
         if (wallet.holdings.length === 0 && wallet.solAmount === 0) return json(200, { empty: true })
         const skipped = Math.max(0, wallet.holdings.length - 80)
-        const report = await xray(wallet.holdings.slice(0, 80), wallet.solAmount)
-        return json(200, { empty: false, skipped, report })
+        // Seeker perk: verified Seeker Genesis Token holders get a deeper check of their own wallet.
+        const seekerVerified = Boolean(seeker?.isVerified(address))
+        const report = await xray(
+          wallet.holdings.slice(0, 80),
+          wallet.solAmount,
+          seekerVerified ? seekerScanLimit : xrayScanLimit,
+        )
+        return json(200, { empty: false, skipped, report, seekerVerified })
       }
 
       if (path === '/v1/xray' && request.method === 'POST') {
@@ -271,6 +336,56 @@ export function createApp({
         }
         if (holdings.length === 0 && solAmount === 0) return json(400, { error: 'This wallet has nothing to scan.' })
         return json(200, await xray(holdings, solAmount))
+      }
+
+      const cleanupMatch = path.match(/^\/v1\/cleanup\/([^/]+)$/)
+      if (cleanupMatch && request.method === 'GET') {
+        const address = decodeURIComponent(cleanupMatch[1])
+        if (!isSolanaAddress(address)) return json(400, { error: 'That is not a valid Solana address.' })
+        if (!solana) return json(502, { error: 'Solana access is not configured on the server.' })
+        return json(200, await cleanup(address))
+      }
+
+      if (path === '/v1/blockhash' && request.method === 'GET') {
+        if (!solana) return json(502, { error: 'Solana access is not configured on the server.' })
+        return json(200, await solana.latestBlockhash())
+      }
+
+      if (path === '/v1/tx-status' && request.method === 'GET') {
+        const signatures = (url.searchParams.get('signatures') ?? '').split(',').filter(Boolean)
+        if (
+          signatures.length === 0 ||
+          signatures.length > 20 ||
+          !signatures.every((s) => /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(s))
+        ) {
+          return json(400, { error: 'signatures must be 1 to 20 transaction signatures.' })
+        }
+        if (!solana) return json(502, { error: 'Solana access is not configured on the server.' })
+        return json(200, { statuses: await solana.signatureStatuses(signatures) })
+      }
+
+      if (path.startsWith('/v1/seeker/') && !seeker) {
+        return json(502, { error: 'Seeker verification is not configured on the server.' })
+      }
+
+      if (path === '/v1/seeker/nonce' && request.method === 'GET') {
+        return json(200, seeker.issueNonce(url.host, `${url.protocol}//${url.host}`), { 'cache-control': 'no-store' })
+      }
+
+      if (path === '/v1/seeker/verify' && request.method === 'POST') {
+        const body = await request.json().catch(() => null)
+        const fields = ['address', 'signedMessage', 'signature']
+        if (!body || !fields.every((f) => typeof body[f] === 'string' && body[f].length > 0 && body[f].length < 4000)) {
+          return json(400, { error: 'address, signedMessage and signature are required.' })
+        }
+        return json(200, await seeker.verify({ domain: url.host, ...body }))
+      }
+
+      const sgtMatch = path.match(/^\/v1\/seeker\/mint\/([^/]+)$/)
+      if (sgtMatch && request.method === 'GET') {
+        const mint = decodeURIComponent(sgtMatch[1])
+        if (!isSolanaAddress(mint)) return json(400, { error: 'That is not a valid Solana address.' })
+        return json(200, { mint, isSeekerGenesisToken: await seeker.isSgtMint(mint) })
       }
 
       if (path === '/v1/execute' && request.method === 'POST') {

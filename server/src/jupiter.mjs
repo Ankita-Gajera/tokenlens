@@ -6,6 +6,8 @@ import { UpstreamError } from './coingecko.mjs'
 
 const BASE = 'https://api.jup.ag/swap/v2'
 export const SOL_MINT = 'So11111111111111111111111111111111111111112'
+/** Seeker ecosystem token (Solana Mobile). Accepted as a payment token for buys. */
+export const SKR_MINT = 'SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3'
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -30,10 +32,10 @@ export function createJupiter({ apiKey, fetchImpl = fetch, timeoutMs = 12000, sl
   if (apiKey) headers['x-api-key'] = apiKey
 
   return {
-    /** Quote SOL -> token and get an unsigned transaction for `taker` to sign. */
-    async order({ outputMint, amountLamports, taker, slippageBps }) {
+    /** Quote `inputMint` (SOL by default) -> token and get an unsigned transaction for `taker` to sign. */
+    async order({ inputMint = SOL_MINT, outputMint, amountLamports, taker, slippageBps }) {
       const url = new URL(`${BASE}/order`)
-      url.searchParams.set('inputMint', SOL_MINT)
+      url.searchParams.set('inputMint', inputMint)
       url.searchParams.set('outputMint', outputMint)
       url.searchParams.set('amount', String(amountLamports))
       url.searchParams.set('taker', taker)

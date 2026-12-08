@@ -1,0 +1,75 @@
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMobileWallet } from '@wallet-ui/react-native-web3js'
+import { fromUint8Array } from 'js-base64'
+import { api, type SeekerResult } from '@/lib/api'
+
+const key = (address: string) => `tokenlens:seeker:v1:${address}`
+
+export interface SeekerStatus {
+  verified: boolean
+  mint: string | null
+  at: number
+}
+
+/** The last verification result for this wallet, remembered on the phone. */
+export function useSeekerStatus(address: string | undefined) {
+  return useQuery({
+    queryKey: ['seeker-status', address],
+    enabled: Boolean(address),
+    staleTime: Infinity,
+    queryFn: async (): Promise<SeekerStatus | null> => {
+      try {
+        const raw = await AsyncStorage.getItem(key(address!))
+        return raw ? (JSON.parse(raw) as SeekerStatus) : null
+      } catch {
+        return null
+      }
+    },
+  })
+}
+
+/**
+ * Prove wallet ownership with a Sign In With Solana message that carries a server nonce, then
+ * let the server check onchain that the wallet holds a Seeker Genesis Token.
+ */
+export function useVerifySeeker() {
+  const { signIn } = useMobileWallet()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: async (): Promise<SeekerResult & { address: string }> => {
+      const payload = await api.seekerNonce()
+      const output = await signIn({
+        domain: payload.domain,
+        uri: payload.uri,
+        statement: payload.statement,
+        nonce: payload.nonce,
+        issuedAt: payload.issuedAt,
+        expirationTime: payload.expirationTime,
+      })
+      const address = output.account.address.toBase58()
+      const result = await api.seekerVerify({
+        address,
+        signedMessage: fromUint8Array(new Uint8Array(output.signedMessage)),
+        signature: fromUint8Array(new Uint8Array(output.signature)),
+      })
+      const status: SeekerStatus = {
+        verified: result.verified,
+        mint: result.verified ? result.mint : null,
+        at: Date.now(),
+      }
+      await AsyncStorage.setItem(key(address), JSON.stringify(status)).catch(() => {})
+      client.setQueryData(['seeker-status', address], status)
+      return { ...result, address }
+    },
+  })
+}
+
+export const seekerReasonText: Record<string, string> = {
+  no_sgt: 'This wallet does not hold a Seeker Genesis Token. It comes with every Seeker phone.',
+  bad_signature: 'The wallet signature could not be verified. Please try again.',
+  expired_nonce: 'The sign-in request expired. Please try again.',
+  wrong_domain: 'The sign-in message was for a different site. Please try again.',
+  wrong_address: 'The signed message did not match this wallet. Please try again.',
+  invalid_address: 'That wallet address is not valid.',
+}

@@ -1,16 +1,27 @@
-import { LAMPORTS_PER_SOL, VersionedTransaction } from '@solana/web3.js'
+import { VersionedTransaction } from '@solana/web3.js'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { fromUint8Array, toUint8Array } from 'js-base64'
+import { type PayToken, toBaseUnits } from '@/constants/tokens'
 import { api } from '@/lib/api'
 
-/** Live quote for spending `sol` SOL on `mint`. Refreshes while the panel is open. */
-export function useSwapQuote({ mint, sol, enabled }: { mint: string; sol: number; enabled: boolean }) {
+/** Live quote for spending `amount` of `pay` (SOL or SKR) on `mint`. Refreshes while the panel is open. */
+export function useSwapQuote({
+  mint,
+  amount,
+  pay,
+  enabled,
+}: {
+  mint: string
+  amount: number
+  pay: PayToken
+  enabled: boolean
+}) {
   const { account } = useMobileWallet()
   const taker = account?.address.toString()
   return useQuery({
-    queryKey: ['swap-quote', mint, sol, taker],
-    queryFn: () => api.order({ mint, taker: taker!, lamports: Math.round(sol * LAMPORTS_PER_SOL) }),
+    queryKey: ['swap-quote', mint, amount, pay, taker],
+    queryFn: () => api.order({ mint, taker: taker!, amount: toBaseUnits(amount, pay), pay }),
     enabled: enabled && Boolean(taker),
     refetchInterval: 20_000,
     staleTime: 10_000,
@@ -27,14 +38,10 @@ export function useBuyToken({ mint }: { mint: string }) {
 
   return useMutation({
     mutationKey: ['buy-token', mint],
-    mutationFn: async ({ sol }: { sol: number }) => {
+    mutationFn: async ({ amount, pay }: { amount: number; pay: PayToken }) => {
       if (!account) throw new Error('Connect a wallet first.')
       // Orders expire within seconds, so never sign the one that was only used for display.
-      const order = await api.order({
-        mint,
-        taker: account.address.toString(),
-        lamports: Math.round(sol * LAMPORTS_PER_SOL),
-      })
+      const order = await api.order({ mint, taker: account.address.toString(), amount: toBaseUnits(amount, pay), pay })
       const transaction = VersionedTransaction.deserialize(toUint8Array(order.transaction))
       const signed = await signTransaction(transaction)
       const result = await api.execute({

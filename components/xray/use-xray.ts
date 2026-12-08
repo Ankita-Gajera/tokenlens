@@ -55,8 +55,13 @@ export function useXray(address: string) {
       try {
         const result = await api.xrayAddress(address)
         return result.empty
-          ? { empty: true as const, skipped: 0, report: null }
-          : { empty: false as const, skipped: result.skipped, report: result.report }
+          ? { empty: true as const, skipped: 0, report: null, seekerVerified: false }
+          : {
+              empty: false as const,
+              skipped: result.skipped,
+              report: result.report,
+              seekerVerified: Boolean(result.seekerVerified),
+            }
       } catch (error) {
         const serverCannotRead = error instanceof ApiError && (error.code === 'rpc_unavailable' || error.status === 404)
         if (!serverCannotRead) throw error
@@ -69,10 +74,10 @@ export function useXray(address: string) {
         throw new ApiError(0, 'Could not read this wallet from Solana right now. Please try again in a moment.')
       }
       if (wallet.holdings.length === 0 && wallet.solAmount === 0) {
-        return { empty: true as const, skipped: 0, report: null }
+        return { empty: true as const, skipped: 0, report: null, seekerVerified: false }
       }
       const report = await api.xray({ holdings: wallet.holdings, solAmount: wallet.solAmount })
-      return { empty: false as const, skipped: wallet.skipped, report }
+      return { empty: false as const, skipped: wallet.skipped, report, seekerVerified: false }
     },
     retry: (count, error) => {
       if (isServerWaking(error)) return count < 15

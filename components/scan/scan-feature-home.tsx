@@ -8,6 +8,7 @@ import { AppText } from '@/components/app-text'
 import { AppView } from '@/components/app-view'
 import { AppConfig } from '@/constants/app-config'
 import { verdictColor } from '@/constants/risk'
+import { QUICK_SCANS } from '@/constants/tokens'
 import { useThemeColor } from '@/hooks/use-theme-color'
 import { extractTokenAddress } from '@/lib/parse-scan'
 import { ellipsify } from '@/utils/ellipsify'
@@ -109,6 +110,24 @@ export function ScanFeatureHome() {
           {error ? <AppText style={styles.error}>{error}</AppText> : null}
         </View>
 
+        <View style={{ gap: 8 }}>
+          <AppText style={styles.recentSub}>Quick checks</AppText>
+          <View style={styles.chips}>
+            {QUICK_SCANS.map((item) => (
+              <Pressable
+                key={item.mint}
+                accessibilityRole="button"
+                accessibilityLabel={`Check ${item.label} (${item.symbol})`}
+                onPress={() => openReport(item.mint)}
+                style={({ pressed }) => [styles.chip, { borderColor, opacity: pressed ? 0.6 : 1 }]}
+              >
+                <AppText type="defaultSemiBold">${item.symbol}</AppText>
+                <AppText style={styles.recentSub}>{item.label}</AppText>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
         {recent.data?.length ? (
           <View style={{ gap: 4 }}>
             <View style={styles.recentHeader}>
@@ -166,4 +185,14 @@ const styles = StyleSheet.create({
   recentSub: { fontSize: 13, lineHeight: 18, opacity: 0.65 },
   recentScore: { fontSize: 18, fontWeight: '800' },
   dot: { borderRadius: 6, height: 12, width: 12 },
+  chips: { flexDirection: 'row', gap: 8 },
+  chip: {
+    alignItems: 'center',
+    borderRadius: 14,
+    borderWidth: 1,
+    flex: 1,
+    minHeight: 56,
+    justifyContent: 'center',
+    paddingVertical: 6,
+  },
 })
