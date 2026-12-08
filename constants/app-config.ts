@@ -12,8 +12,12 @@ const mainnetRpc = process.env.EXPO_PUBLIC_MAINNET_RPC_URL || clusterApiUrl('mai
 export class AppConfig {
   static name = 'TokenLens'
   static tagline = 'Scan before you buy'
-  /** Shown to the wallet during sign-in. Replace with your project's public URL or repo. */
-  static uri = 'https://example.com'
+  /**
+   * Identity shown by the wallet when connecting and signing in. The proxy's own address is used,
+   * and the proxy serves the app icon at /icon.png (the wallet resolves `icon` relative to `uri`).
+   */
+  static uri = apiUrl || 'https://example.com'
+  static icon = apiUrl ? 'icon.png' : undefined
   /** Base URL of the TokenLens proxy, e.g. https://tokenlens-proxy.onrender.com */
   static apiUrl = apiUrl
   static clusters: Cluster[] = [

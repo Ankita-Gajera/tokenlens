@@ -7,7 +7,7 @@ import { AppTheme } from '@/components/app-theme'
 
 import { AppConfig } from '@/constants/app-config'
 
-const identity = { name: AppConfig.name, uri: AppConfig.uri }
+const identity = { name: AppConfig.name, uri: AppConfig.uri, icon: AppConfig.icon }
 const queryClient = new QueryClient()
 export function AppProviders({ children }: PropsWithChildren) {
   return (

@@ -4,12 +4,13 @@ import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import 'react-native-reanimated'
 import { AppProviders } from '@/components/app-providers'
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import * as SplashScreen from 'expo-splash-screen'
 import { View } from 'react-native'
 import { useTrackLocations } from '@/hooks/use-track-locations'
 import { AppSplashController } from '@/components/app-splash-controller'
 import { useAuth } from '@/components/auth/auth-provider'
+import { warmUpServer } from '@/lib/api'
 
 SplashScreen.preventAutoHideAsync()
 
@@ -19,6 +20,9 @@ export default function RootLayout() {
   useTrackLocations((pathname, params) => {
     console.log(`Track ${pathname}`, { params })
   })
+  useEffect(() => {
+    warmUpServer()
+  }, [])
   const [loaded] = useFonts({
     SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
   })

@@ -7,7 +7,25 @@ import { UpstreamError } from './coingecko.mjs'
 const BASE = 'https://api.jup.ag/swap/v2'
 export const SOL_MINT = 'So11111111111111111111111111111111111111112'
 
-export function createJupiter({ apiKey, fetchImpl = fetch, timeoutMs = 12000 }) {
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Keyless Jupiter access is limited to about one request every two seconds per IP, and free hosts
+ * share outgoing IPs, so a 429 is retried after a short pause. A 429 means the request was not
+ * processed, so retrying is safe for both /order and /execute.
+ */
+async function fetchWithRetry(fetchImpl, sleep, url, makeInit, { retries = 2, baseDelayMs = 1100 } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetchImpl(url, makeInit())
+    if (response.status !== 429 || attempt >= retries) return response
+    const retryAfter = Number(response.headers?.get?.('retry-after'))
+    const delay =
+      Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 5000) : baseDelayMs * (attempt + 1)
+    await sleep(delay)
+  }
+}
+
+export function createJupiter({ apiKey, fetchImpl = fetch, timeoutMs = 12000, sleep = wait }) {
   const headers = { accept: 'application/json' }
   if (apiKey) headers['x-api-key'] = apiKey
 
@@ -22,7 +40,10 @@ export function createJupiter({ apiKey, fetchImpl = fetch, timeoutMs = 12000 }) 
       // @solana/web3.js v1 can only deserialize legacy and v0 transactions.
       url.searchParams.set('maxSupportedTransactionVersion', '0')
       if (slippageBps !== undefined) url.searchParams.set('slippageBps', String(slippageBps))
-      const response = await fetchImpl(url, { headers, signal: AbortSignal.timeout(timeoutMs) })
+      const response = await fetchWithRetry(fetchImpl, sleep, url, () => ({
+        headers,
+        signal: AbortSignal.timeout(timeoutMs),
+      }))
       const body = await response.json().catch(() => null)
       if (!response.ok || !body) {
         throw new UpstreamError(
@@ -48,12 +69,12 @@ export function createJupiter({ apiKey, fetchImpl = fetch, timeoutMs = 12000 }) 
 
     /** Hand the wallet-signed transaction back to Jupiter, which lands and confirms it. */
     async execute({ signedTransaction, requestId }) {
-      const response = await fetchImpl(`${BASE}/execute`, {
+      const response = await fetchWithRetry(fetchImpl, sleep, `${BASE}/execute`, () => ({
         method: 'POST',
         headers: { ...headers, 'content-type': 'application/json' },
         body: JSON.stringify({ signedTransaction, requestId }),
         signal: AbortSignal.timeout(30000),
-      })
+      }))
       const body = await response.json().catch(() => null)
       if (!response.ok || !body) {
         throw new UpstreamError(response.status, body?.error ?? `Jupiter responded ${response.status}`)

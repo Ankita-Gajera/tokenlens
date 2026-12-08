@@ -1,8 +1,7 @@
 import Clipboard from '@react-native-clipboard/clipboard'
 import { Image } from 'expo-image'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
-import Snackbar from 'react-native-snackbar'
 import { AppButton } from '@/components/app-button'
 import { AppText } from '@/components/app-text'
 import { AppView } from '@/components/app-view'
@@ -10,6 +9,7 @@ import { formatPrice } from '@/lib/format'
 import { isSolanaAddress } from '@/lib/parse-scan'
 import { ellipsify } from '@/utils/ellipsify'
 import { formatError } from '@/utils/format-error'
+import { showToast } from '@/utils/show-toast'
 import { CoingeckoAttribution } from './coingecko-attribution'
 import { ScanFeatureBuy } from './scan-feature-buy'
 import { ScanUiChecks } from './scan-ui-checks'
@@ -18,11 +18,23 @@ import { ScanUiVerdict } from './scan-ui-verdict'
 import { useRememberScan } from './use-recent-scans'
 import { useScanReport } from './use-scan-report'
 
+/** True once `active` has stayed true for `delayMs`. */
+function useSlow(active: boolean, delayMs: number) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!active) return
+    const timer = setTimeout(() => setSlow(true), delayMs)
+    return () => clearTimeout(timer)
+  }, [active, delayMs])
+  return active && slow
+}
+
 export function ScanFeatureReport({ address }: { address: string }) {
   const valid = isSolanaAddress(address ?? '')
   const query = useScanReport(valid ? address : '')
   const { mutate: remember } = useRememberScan()
   const report = query.data
+  const slow = useSlow(query.isPending, 6000)
 
   useEffect(() => {
     if (report?.found) remember(report)
@@ -42,6 +54,11 @@ export function ScanFeatureReport({ address }: { address: string }) {
       <AppView style={styles.center}>
         <ActivityIndicator size="large" />
         <AppText style={styles.muted}>Checking liquidity, holders and recent trades…</AppText>
+        {slow ? (
+          <AppText style={styles.muted}>
+            The server is waking up. The first scan after a quiet period can take up to a minute.
+          </AppText>
+        ) : null}
       </AppView>
     )
   }
@@ -85,7 +102,7 @@ export function ScanFeatureReport({ address }: { address: string }) {
               hitSlop={8}
               onPress={() => {
                 Clipboard.setString(report.address)
-                Snackbar.show({ text: 'Address copied', duration: Snackbar.LENGTH_SHORT })
+                showToast('Address copied')
               }}
             >
               <AppText style={styles.muted}>

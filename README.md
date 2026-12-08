@@ -7,6 +7,8 @@ Built for the **Seeker Mobile Apps** track of the Long Tail hackathon (Coingecko
 - APK: _add your GitHub release link here_
 - Demo video: _add your link here_
 
+> **Note for testers:** the backend runs on a free instance that sleeps when idle. The app wakes it as soon as it opens, but the first scan after a quiet period can still take up to a minute. Later scans are fast.
+
 ## Screenshots
 
 _Add two to four screenshots or GIFs here before submitting (scanner, risk report, buy panel, wallet approval)._

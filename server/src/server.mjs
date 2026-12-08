@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createApp } from './app.mjs'
 import { createCoingecko } from './coingecko.mjs'
@@ -12,7 +13,16 @@ if (!COINGECKO_API_KEY) {
 const handle = createApp({
   coingecko: createCoingecko({ apiKey: COINGECKO_API_KEY, plan: COINGECKO_API_KEY ? COINGECKO_PLAN : 'demo' }),
   jupiter: createJupiter({ apiKey: JUPITER_API_KEY }),
+  icon: readIcon(),
 })
+
+function readIcon() {
+  try {
+    return readFileSync(new URL('../public/icon.png', import.meta.url))
+  } catch {
+    return null
+  }
+}
 
 const server = createServer(async (req, res) => {
   try {

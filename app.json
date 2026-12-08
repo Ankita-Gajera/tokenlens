@@ -2,6 +2,7 @@
   "expo": {
     "name": "TokenLens",
     "slug": "tokenlens",
+    "owner": "anki24s-team",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -15,9 +16,13 @@
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#0b1b2b"
       },
-      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "package": "com.tokenlens.app",
-      "permissions": ["android.permission.CAMERA"]
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -63,8 +68,14 @@
       "typedRoutes": true
     },
     "extra": {
-      "router": {},
-      "eas": {}
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "58a49968-aede-4d46-b598-60ac4135ae42"
+      }
     },
     "description": "Scan before you buy: point your camera at a Solana token and get its red flags in plain language."
   }

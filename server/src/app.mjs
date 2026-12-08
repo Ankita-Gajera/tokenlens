@@ -3,6 +3,7 @@
  * Request/Response API so it runs on Node (see server.mjs) or any edge runtime.
  *
  *   GET  /health
+ *   GET  /icon.png                    -> app icon shown by the wallet when connecting
  *   GET  /v1/scan/:address           -> plain-language risk report (Coingecko API)
  *   GET  /v1/order?mint&lamports&taker[&slippageBps] -> quote + unsigned swap tx (Jupiter)
  *   POST /v1/execute {signedTransaction, requestId}  -> lands the signed swap (Jupiter)
@@ -30,6 +31,7 @@ async function optional(label, missing, fn) {
 export function createApp({
   coingecko,
   jupiter,
+  icon = null,
   cacheTtlMs = 45_000,
   rateLimitPerMinute = 40,
   now = () => Date.now(),
@@ -100,6 +102,13 @@ export function createApp({
       })
     }
     if (path === '/' || path === '/health') return json(200, { ok: true, service: 'tokenlens-proxy' })
+    // App icon for the wallet's connect screen (Mobile Wallet Adapter identity.icon).
+    if (path === '/icon.png' && icon) {
+      return new Response(icon, {
+        status: 200,
+        headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' },
+      })
+    }
     if (limited(ip)) return json(429, { error: 'Too many requests. Try again in a minute.' }, { 'retry-after': '60' })
 
     try {
