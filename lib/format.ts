@@ -41,3 +41,15 @@ export function formatAge(iso: string | null): string {
   if (ms < 730 * day) return `${Math.round(ms / (30 * day))}mo`
   return `${(ms / (365 * day)).toFixed(1)}y`
 }
+
+export function formatTimeAgo(iso: string | null): string {
+  const age = formatAge(iso)
+  return age === '–' ? '' : `${age} ago`
+}
+
+export function formatClock(ms: number): string {
+  const d = new Date(ms)
+  const day = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  return `${day}, ${time}`
+}

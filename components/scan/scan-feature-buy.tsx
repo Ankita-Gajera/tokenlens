@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { AppButton } from '@/components/app-button'
+import { WalletUiButtonConnect } from '@/components/solana/wallet-ui-button-connect'
 import { AppText } from '@/components/app-text'
 import { useCluster } from '@/components/cluster/cluster-provider'
 import { ClusterNetwork } from '@/components/cluster/cluster-network'
@@ -38,6 +39,19 @@ export function ScanFeatureBuy({ report }: { report: ScanReport }) {
         <AppText style={styles.note}>
           Market data and swaps are on Solana mainnet. Switch the cluster to Mainnet in Settings to buy {symbol}.
         </AppText>
+      </ScanUiCard>
+    )
+  }
+
+  if (!account) {
+    return (
+      <ScanUiCard title={`Buy ${symbol}`}>
+        <AppText style={styles.note}>
+          Scanning is free and needs no wallet. To buy {symbol}, connect a Solana wallet such as Phantom or Solflare.
+        </AppText>
+        <View style={{ alignItems: 'center' }}>
+          <WalletUiButtonConnect label="Connect wallet to buy" />
+        </View>
       </ScanUiCard>
     )
   }

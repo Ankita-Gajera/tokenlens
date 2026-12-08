@@ -11,7 +11,7 @@ import { useState } from 'react'
 import { showError } from '@/utils/show-error'
 
 export default function SignIn() {
-  const { signIn } = useAuth()
+  const { signIn, continueAsGuest } = useAuth()
   const [isSigningIn, setIsSigningIn] = useState(false)
 
   // Sign-in goes through the wallet, which can decline or fail the request.
@@ -51,10 +51,10 @@ export default function SignIn() {
           <Image source={require('../assets/images/icon.png')} style={{ width: 128, height: 128 }} />
           <AppText type="title">{AppConfig.name}</AppText>
           <AppText style={{ opacity: 0.7, paddingHorizontal: 32, textAlign: 'center' }}>
-            {AppConfig.tagline}. Connect your wallet to check any Solana token for red flags, then buy in one tap.
+            {AppConfig.tagline}. Check any Solana token or wallet for red flags. Connect a wallet when you want to buy.
           </AppText>
         </View>
-        <View style={{ marginBottom: 16 }}>
+        <View style={{ gap: 8, marginBottom: 16 }}>
           <AppButton
             variant="filled"
             style={{ marginHorizontal: 16 }}
@@ -62,6 +62,17 @@ export default function SignIn() {
             onPress={() => void handleSignIn()}
           >
             {isSigningIn ? 'Connecting…' : 'Connect wallet'}
+          </AppButton>
+          <AppButton
+            variant="plain"
+            style={{ marginHorizontal: 16 }}
+            disabled={isSigningIn}
+            onPress={() => {
+              continueAsGuest()
+              router.replace('/')
+            }}
+          >
+            Continue without a wallet
           </AppButton>
         </View>
       </SafeAreaView>

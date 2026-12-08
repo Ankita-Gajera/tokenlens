@@ -15,6 +15,13 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="xray"
+        options={{
+          title: 'X-ray',
+          tabBarIcon: ({ color }) => <UiIconSymbol size={28} name="stethoscope" color={color as string} />,
+        }}
+      />
+      <Tabs.Screen
         name="account"
         options={{
           title: 'Wallet',

@@ -10,7 +10,7 @@ import { AppText } from '@/components/app-text'
 import { AppView } from '@/components/app-view'
 import { extractTokenAddress } from '@/lib/parse-scan'
 
-export function ScanFeatureCamera() {
+export function ScanFeatureCamera({ target = 'token' }: { target?: 'token' | 'wallet' }) {
   const [permission, requestPermission] = useCameraPermissions()
   const [torch, setTorch] = useState(false)
   const [hint, setHint] = useState<string | null>(null)
@@ -24,14 +24,17 @@ export function ScanFeatureCamera() {
     if (!address) {
       if (lastRejected.current !== data) {
         lastRejected.current = data
-        setHint('This code does not contain a Solana token address.')
+        setHint(`This code does not contain a Solana ${target} address.`)
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)
       }
       return
     }
     handled.current = true
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
-    router.replace({ pathname: '/(tabs)/scan/[address]', params: { address } })
+    router.replace({
+      pathname: target === 'wallet' ? '/(tabs)/xray/[address]' : '/(tabs)/scan/[address]',
+      params: { address },
+    })
   }
 
   if (!permission) {
@@ -88,7 +91,9 @@ export function ScanFeatureCamera() {
         </View>
         <View style={styles.frame} pointerEvents="none" />
         <View style={styles.caption}>
-          <AppText style={styles.captionText}>{hint ?? 'Point at a token QR code'}</AppText>
+          <AppText style={styles.captionText}>
+            {hint ?? (target === 'wallet' ? 'Point at a wallet QR code' : 'Point at a token QR code')}
+          </AppText>
         </View>
       </SafeAreaView>
     </View>

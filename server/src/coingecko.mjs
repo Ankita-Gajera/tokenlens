@@ -42,5 +42,12 @@ export function createCoingecko({ apiKey, plan = 'pro', fetchImpl = fetch, timeo
     topHolders: (address) => get(`/tokens/${address}/top_holders`, { holders: 10 }),
     /** Last 300 trades in the past 24h for one pool, with buy/sell seen from `tokenAddress`. */
     poolTrades: (poolAddress, tokenAddress) => get(`/pools/${poolAddress}/trades`, { token: tokenAddress }),
+    /** Hourly candles for the last 3 days from the token's most liquid pool (Analyst plan and above). */
+    tokenOhlcv: (address) => get(`/tokens/${address}/ohlcv/hour`, { aggregate: 1, limit: 72 }),
+    /** Same candles from one pool, priced from `tokenAddress`. Works on every plan. */
+    poolOhlcv: (poolAddress, tokenAddress) =>
+      get(`/pools/${poolAddress}/ohlcv/hour`, { aggregate: 1, limit: 72, token: tokenAddress }),
+    /** Price and liquidity for up to 50 tokens in one call (Analyst plan and above). */
+    tokensMulti: (addresses) => get(`/tokens/multi/${addresses.join(',')}`),
   }
 }

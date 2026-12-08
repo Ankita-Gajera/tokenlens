@@ -40,6 +40,53 @@ export interface TradeStats {
   since: string | null
 }
 
+export interface PriceChart {
+  interval: 'hour'
+  points: { t: number; price: number }[]
+  high: number
+  low: number
+  changePct: number
+}
+
+export interface WhaleTrade {
+  kind: 'buy' | 'sell'
+  usd: number
+  at: string | null
+  wallet: string | null
+  txHash: string | null
+}
+
+export interface WhaleMoves {
+  largest: WhaleTrade[]
+  topSeller: { wallet: string; usd: number; sharePct: number | null } | null
+}
+
+export interface XrayToken {
+  mint: string
+  isNative: boolean
+  symbol: string | null
+  name: string | null
+  imageUrl: string | null
+  amount: number
+  priceUsd: number | null
+  valueUsd: number | null
+  liquidityUsd: number | null
+  listed: boolean
+  verdict: { level: VerdictLevel; score: number | null; headline: string } | null
+  topIssue: string | null
+}
+
+export interface XrayReport {
+  totalValueUsd: number
+  highRiskUsd: number
+  cautionUsd: number
+  lowRiskUsd: number
+  scannedCount: number
+  unlistedCount: number
+  tokens: XrayToken[]
+  fetchedAt: string
+}
+
 export interface ScanReport {
   address: string
   found: boolean
@@ -61,6 +108,8 @@ export interface ScanReport {
   pools: PoolSummary[]
   holders: { count: number | null; top10Pct: number | null; top: HolderRow[] }
   trades: TradeStats | null
+  whales: WhaleMoves | null
+  chart: PriceChart | null
   fetchedAt: string
   missing: { source: string; status: number }[]
 }
@@ -91,6 +140,8 @@ export class ApiError extends Error {
     message: string,
     /** The server is still starting: it answered with a non-JSON "waking up" page. Worth retrying. */
     public waking = false,
+    /** Machine-readable reason from the server, when it sends one. */
+    public code: string | null = null,
   ) {
     super(message)
   }
@@ -125,7 +176,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(response.ok ? 503 : response.status, 'The server is starting up. Please wait a moment.', true)
   }
   if (!response.ok) {
-    throw new ApiError(response.status, body.error ?? `Server error (${response.status})`)
+    throw new ApiError(response.status, body.error ?? `Server error (${response.status})`, false, body.code ?? null)
   }
   return body as T
 }
@@ -141,6 +192,15 @@ export function warmUpServer() {
 
 export const api = {
   scan: (address: string) => request<ScanReport>(`/v1/scan/${address}`),
+  /** The server reads the wallet from Solana itself. Fails with code `rpc_unavailable` if it cannot. */
+  xrayAddress: (address: string) =>
+    request<{ empty: true } | { empty: false; skipped: number; report: XrayReport }>(`/v1/xray/${address}`),
+  xray: (input: { holdings: { mint: string; amount: number }[]; solAmount: number }) =>
+    request<XrayReport>('/v1/xray', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
   order: (input: { mint: string; taker: string; lamports: number }) =>
     request<SwapOrder>(`/v1/order?mint=${input.mint}&taker=${input.taker}&lamports=${input.lamports}`),
   execute: (input: { signedTransaction: string; requestId: string }) =>

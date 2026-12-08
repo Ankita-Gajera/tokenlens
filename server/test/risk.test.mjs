@@ -168,6 +168,8 @@ function appWith(raw, extra = {}) {
     topHolders: async () => {
       throw new UpstreamError(401, 'plan')
     },
+    tokenOhlcv: async () => null,
+    poolOhlcv: async () => null,
     poolTrades: async (pool, token) => {
       calls.push(`trades:${pool}:${token}`)
       return raw.trades
@@ -218,4 +220,185 @@ test('order and execute validation', async () => {
     }),
   )
   assert.equal((await ex.json()).status, 'Success')
+})
+
+// ---- chart, whale moves and wallet X-ray ----
+import { normalizeChart, normalizeWhales } from '../src/risk.mjs'
+
+test('chart: candles are sorted oldest first and summarised', () => {
+  const chart = normalizeChart({
+    data: {
+      attributes: {
+        ohlcv_list: [
+          [3600 * 3, 0, 0, 0, 1.5, 9],
+          [3600 * 2, 0, 0, 0, 2, 9],
+          [3600, 0, 0, 0, 1, 9],
+        ],
+      },
+    },
+  })
+  assert.deepEqual(
+    chart.points.map((p) => p.price),
+    [1, 2, 1.5],
+  )
+  assert.equal(chart.points[0].t, 3600_000)
+  assert.equal(chart.high, 2)
+  assert.equal(chart.low, 1)
+  assert.equal(chart.changePct, 50)
+  assert.equal(normalizeChart(null), null)
+  assert.equal(normalizeChart({ data: { attributes: { ohlcv_list: [[1, 0, 0, 0, 1, 0]] } } }), null)
+})
+
+test('whales: largest trades first and the dominant seller is identified', () => {
+  const t = (kind, usd, wallet) => ({
+    attributes: {
+      kind,
+      volume_in_usd: String(usd),
+      tx_from_address: wallet,
+      tx_hash: `h${usd}`,
+      block_timestamp: '2026-12-06T20:00:00Z',
+    },
+  })
+  const whales = normalizeWhales(
+    [t('buy', 50, 'A'), t('sell', 900, 'B'), t('sell', 100, 'C'), t('sell', 600, 'B'), t('buy', 2000, 'D')],
+    3,
+  )
+  assert.deepEqual(
+    whales.largest.map((w) => w.usd),
+    [2000, 900, 600],
+  )
+  assert.equal(whales.largest[0].kind, 'buy')
+  assert.equal(whales.topSeller.wallet, 'B')
+  assert.equal(whales.topSeller.sharePct, (1500 / 1600) * 100)
+  assert.equal(normalizeWhales([]), null)
+})
+
+test('scan: token chart is used, and the pool chart is the fallback', async () => {
+  const candles = {
+    data: {
+      attributes: {
+        ohlcv_list: [
+          [7200, 0, 0, 0, 2, 1],
+          [3600, 0, 0, 0, 1, 1],
+        ],
+      },
+    },
+  }
+  const make = (extra) => {
+    const raw = fixture()
+    const calls = []
+    const coingecko = {
+      token: async () => raw.token,
+      tokenInfo: async () => raw.info,
+      tokenPools: async () => raw.pools,
+      topHolders: async () => raw.holders,
+      poolTrades: async () => raw.trades,
+      tokenOhlcv: async () => {
+        calls.push('token')
+        return candles
+      },
+      poolOhlcv: async () => {
+        calls.push('pool')
+        return candles
+      },
+      ...extra,
+    }
+    return { handle: createApp({ coingecko, jupiter: {} }), calls }
+  }
+  const a = make({})
+  const reportA = await (await a.handle(new Request(`http://x/v1/scan/${ADDRESS}`))).json()
+  assert.equal(reportA.chart.points.length, 2)
+  assert.deepEqual(a.calls, ['token'])
+  assert.equal(reportA.whales.largest.length, 6)
+
+  const b = make({
+    tokenOhlcv: async () => {
+      throw new UpstreamError(401, 'plan')
+    },
+  })
+  const reportB = await (await b.handle(new Request(`http://x/v1/scan/${ADDRESS}`))).json()
+  assert.equal(reportB.chart.changePct, 100)
+  assert.deepEqual(reportB.missing, [])
+
+  const c = make({
+    tokenOhlcv: async () => {
+      throw new UpstreamError(401, 'plan')
+    },
+    poolOhlcv: async () => {
+      throw new UpstreamError(500, 'x')
+    },
+  })
+  const reportC = await (await c.handle(new Request(`http://x/v1/scan/${ADDRESS}`))).json()
+  assert.equal(reportC.chart, null)
+  assert.deepEqual(reportC.missing, [{ source: 'chart', status: 500 }])
+})
+
+test('xray: values every holding, scans the valuable ones and totals value at risk', async () => {
+  const RISKY = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263'
+  const DUST = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+  const UNLISTED = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'
+  const SOL = 'So11111111111111111111111111111111111111112'
+  const safe = fixture()
+  const risky = fixture({ mint: 'yes', liquidity: '3000' })
+  const scanned = []
+  const multiCalls = []
+  const coingecko = {
+    tokensMulti: async (addresses) => {
+      multiCalls.push(addresses)
+      const row = (address, symbol, price) => ({
+        attributes: { address, symbol, name: symbol, price_usd: String(price), total_reserve_in_usd: '1000' },
+      })
+      return {
+        data: [row(ADDRESS, 'WOJAK', 2), row(RISKY, 'RISK', 10), row(DUST, 'DUST', 0.001), row(SOL, 'SOL', 100)],
+      }
+    },
+    token: async (address) => {
+      scanned.push(address)
+      return address === RISKY ? risky.token : safe.token
+    },
+    tokenInfo: async (address) => (address === RISKY ? risky.info : safe.info),
+    tokenPools: async (address) => (address === RISKY ? risky.pools : safe.pools),
+    topHolders: async () => safe.holders,
+    poolTrades: async () => safe.trades,
+    tokenOhlcv: async () => null,
+    poolOhlcv: async () => null,
+  }
+  const handle = createApp({ coingecko, jupiter: {} })
+  const post = (body) => handle(new Request('http://x/v1/xray', { method: 'POST', body: JSON.stringify(body) }))
+
+  const res = await post({
+    holdings: [
+      { mint: ADDRESS, amount: 50 },
+      { mint: RISKY, amount: 5 },
+      { mint: DUST, amount: 10 },
+      { mint: UNLISTED, amount: 7 },
+    ],
+    solAmount: 1.5,
+  })
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(multiCalls.length, 1)
+  assert.equal(multiCalls[0].length, 5)
+  assert.deepEqual(
+    body.tokens.map((t) => t.symbol),
+    ['SOL', 'WOJAK', 'RISK', 'DUST', null],
+  )
+  assert.deepEqual(scanned.sort(), [ADDRESS, RISKY].sort())
+  const bySymbol = Object.fromEntries(body.tokens.map((t) => [t.symbol, t]))
+  assert.equal(bySymbol.SOL.valueUsd, 150)
+  assert.equal(bySymbol.SOL.verdict, null)
+  assert.equal(bySymbol.WOJAK.verdict.level, 'low')
+  assert.equal(bySymbol.RISK.verdict.level, 'high')
+  assert.match(bySymbol.RISK.topIssue, /print more tokens|liquidity/i)
+  assert.equal(bySymbol.DUST.verdict, null)
+  assert.equal(body.highRiskUsd, 50)
+  assert.equal(body.lowRiskUsd, 250)
+  assert.equal(body.totalValueUsd, 300.01)
+  assert.equal(body.scannedCount, 2)
+  assert.equal(body.unlistedCount, 1)
+
+  assert.equal((await post({ holdings: [{ mint: 'bad', amount: 1 }] })).status, 400)
+  assert.equal((await post({ holdings: [{ mint: ADDRESS, amount: -1 }] })).status, 400)
+  assert.equal((await post({ holdings: [] })).status, 400)
+  assert.equal((await post({ holdings: 'x' })).status, 400)
 })

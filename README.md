@@ -15,10 +15,12 @@ _Add two to four screenshots or GIFs here before submitting (scanner, risk repor
 
 ## How it works
 
-1. **Connect.** Sign in with your wallet through Mobile Wallet Adapter (Sign in with Solana).
+1. **Open.** Connect your wallet through Mobile Wallet Adapter (Sign in with Solana), or continue without one. Scanning needs no wallet; buying does.
 2. **Scan.** The camera reads a QR code. TokenLens understands bare mint addresses, Solana Pay URIs (`solana:...?spl-token=<mint>`) and links from explorers, DEXes and launchpads. You can also paste from the clipboard.
 3. **Read the verdict.** One coloured card says _No major red flags_, _Be careful_ or _High risk_, with a 0 to 100 safety score and a one-sentence reason. Below it, every check is explained without jargon, worst first.
-4. **Buy.** Pick an amount in SOL, see what you get and the price impact, and approve the swap in your wallet. For high-risk tokens you must tick an acknowledgement first.
+4. **See the market.** A touch-to-read price chart for the last three days, the biggest recent buys and sells, and a warning when one wallet is doing most of the selling.
+5. **X-ray a wallet.** Paste or scan any wallet address (or use your own) and TokenLens checks every token in it at once, showing how much of the wallet's value sits in high-risk tokens. It is read-only: balances are read from Solana and nothing is signed.
+6. **Buy.** Pick an amount in SOL, see what you get and the price impact, and approve the swap in your wallet. For high-risk tokens you must tick an acknowledgement first.
 
 ## How Coingecko API is used
 
@@ -40,6 +42,7 @@ Data is attributed on every screen that shows it, following the [attribution gui
 
 - **Template.** Scaffolded from the official `expo-web3js-wallet` template (`npx solana-mobile@latest create`).
 - **Mobile Wallet Adapter.** Connection and Sign in with Solana go through `@wallet-ui/react-native-web3js` (`components/auth/auth-provider.tsx`). The buy flow signs a swap transaction with `signTransaction` over MWA (`components/scan/use-buy-token.ts`).
+- **Onchain data.** Wallet X-ray reads SOL and SPL token balances (Token and Token-2022 programs) for any address directly from Solana RPC (`components/xray/use-xray.ts`), then values and risk-checks them with Coingecko API data.
 - **Swap.** The proxy asks Jupiter's Swap API for an order (SOL to the scanned token), the wallet signs it, and the proxy submits the signed transaction to Jupiter's `/execute`, which lands and confirms it on mainnet.
 - **Phone-only features.** Camera QR scanning with torch (`expo-camera`), haptic feedback on scan and on swap result, clipboard paste, and local scan history.
 - **Native app.** Expo / React Native with a native Android build. It is not a wrapped web app.
@@ -48,7 +51,8 @@ Data is attributed on every screen that shows it, following the [attribution gui
 
 ```
 app/                    Expo Router screens (sign-in, scan, wallet, settings)
-components/scan/        Scanner, risk report, buy panel, attribution
+components/scan/        Scanner, risk report, chart, whale moves, buy panel, attribution
+components/xray/        Wallet X-ray (read-only portfolio risk check)
 lib/                    API client, QR/address parsing, formatters
 server/                 Zero-dependency Node proxy (Coingecko API + Jupiter)
 ```
@@ -70,12 +74,13 @@ Check it: `curl http://localhost:8787/v1/scan/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbK
 
 To deploy, push this repo to GitHub and create a Render Blueprint from it (`render.yaml` is included), or use the `server/Dockerfile` on any host. Set `COINGECKO_API_KEY` in the host's environment settings. The app needs the proxy on an `https://` URL.
 
-| Variable            | Required | Purpose                                                  |
-| ------------------- | -------- | -------------------------------------------------------- |
-| `COINGECKO_API_KEY` | yes      | Your Coingecko API key                                   |
-| `COINGECKO_PLAN`    | no       | `pro` (default; Analyst and other paid plans) or `demo`  |
-| `JUPITER_API_KEY`   | no       | Raises Jupiter's rate limit; keyless works at a low rate |
-| `PORT`              | no       | Defaults to `8787`                                       |
+| Variable            | Required    | Purpose                                                                                                                                      |
+| ------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `COINGECKO_API_KEY` | yes         | Your Coingecko API key                                                                                                                       |
+| `COINGECKO_PLAN`    | no          | `pro` (default; Analyst and other paid plans) or `demo`                                                                                      |
+| `JUPITER_API_KEY`   | no          | Raises Jupiter's rate limit; keyless works at a low rate                                                                                     |
+| `SOLANA_RPC_URL`    | recommended | Mainnet RPC URL with its key, used by Wallet X-ray to read balances. Falls back to the public RPC, then to the phone reading balances itself |
+| `PORT`              | no          | Defaults to `8787`                                                                                                                           |
 
 ### 2. Build the APK
 

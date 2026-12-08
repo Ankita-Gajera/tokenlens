@@ -31,7 +31,60 @@ export function formatAge(ms) {
 }
 
 /** Flatten the JSON:API responses into the fields the checks need. Any input may be null. */
-export function normalize({ address, token, info, pools, holders, trades }) {
+/** Candles arrive newest first as [timestamp, open, high, low, close, volume]. */
+export function normalizeChart(ohlcv) {
+  const list = ohlcv?.data?.attributes?.ohlcv_list
+  if (!Array.isArray(list)) return null
+  const points = list
+    .map((row) => ({ t: Number(row?.[0]) * 1000, price: num(row?.[4]) }))
+    .filter((point) => Number.isFinite(point.t) && point.price !== null && point.price > 0)
+    .sort((a, b) => a.t - b.t)
+  if (points.length < 2) return null
+  const first = points[0].price
+  const last = points[points.length - 1].price
+  return {
+    interval: 'hour',
+    points,
+    high: Math.max(...points.map((p) => p.price)),
+    low: Math.min(...points.map((p) => p.price)),
+    changePct: ((last - first) / first) * 100,
+  }
+}
+
+/** The largest individual trades, and how much of the selling came from a single wallet. */
+export function normalizeWhales(tradeRows, limit = 6) {
+  if (!Array.isArray(tradeRows) || tradeRows.length === 0) return null
+  const rows = []
+  const soldBy = new Map()
+  let sellVolumeUsd = 0
+  for (const row of tradeRows) {
+    const a = row.attributes ?? {}
+    const usd = num(a.volume_in_usd) ?? 0
+    if (a.kind !== 'buy' && a.kind !== 'sell') continue
+    rows.push({
+      kind: a.kind,
+      usd,
+      at: a.block_timestamp ?? null,
+      wallet: a.tx_from_address ?? null,
+      txHash: a.tx_hash ?? null,
+    })
+    if (a.kind === 'sell' && a.tx_from_address) {
+      sellVolumeUsd += usd
+      soldBy.set(a.tx_from_address, (soldBy.get(a.tx_from_address) ?? 0) + usd)
+    }
+  }
+  if (rows.length === 0) return null
+  let topSeller = null
+  for (const [wallet, usd] of soldBy) if (!topSeller || usd > topSeller.usd) topSeller = { wallet, usd }
+  return {
+    largest: rows.sort((a, b) => b.usd - a.usd).slice(0, limit),
+    topSeller: topSeller
+      ? { ...topSeller, sharePct: sellVolumeUsd > 0 ? (topSeller.usd / sellVolumeUsd) * 100 : null }
+      : null,
+  }
+}
+
+export function normalize({ address, token, info, pools, holders, trades, ohlcv }) {
   const t = token?.data?.attributes ?? {}
   const i = info?.data?.attributes ?? {}
 
@@ -126,6 +179,8 @@ export function normalize({ address, token, info, pools, holders, trades }) {
     pools: poolList,
     topHolders: holderRows,
     trades: tradeStats,
+    whales: normalizeWhales(tradeRows),
+    chart: normalizeChart(ohlcv),
   }
 }
 
@@ -451,6 +506,8 @@ export function buildReport(raw, now = Date.now()) {
     pools: n.pools.slice(0, 5).map(({ isBaseToken, buys24h, sells24h, ...rest }) => rest),
     holders: { count: n.holderCount, top10Pct: n.top10Pct, top: n.topHolders },
     trades: n.trades,
+    whales: n.whales,
+    chart: n.chart,
     fetchedAt: new Date(now).toISOString(),
   }
 }

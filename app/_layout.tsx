@@ -58,14 +58,16 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, isGuest } = useAuth()
+  // A wallet is optional: guests can scan tokens and X-ray wallets, and connect later to buy.
+  const canEnter = isAuthenticated || isGuest
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={isAuthenticated}>
+      <Stack.Protected guard={canEnter}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="+not-found" />
       </Stack.Protected>
-      <Stack.Protected guard={!isAuthenticated}>
+      <Stack.Protected guard={!canEnter}>
         <Stack.Screen name="sign-in" />
       </Stack.Protected>
     </Stack>

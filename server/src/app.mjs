@@ -6,10 +6,13 @@
  *   GET  /icon.png                    -> app icon shown by the wallet when connecting
  *   GET  /v1/scan/:address           -> plain-language risk report (Coingecko API)
  *   GET  /v1/order?mint&lamports&taker[&slippageBps] -> quote + unsigned swap tx (Jupiter)
+ *   GET  /v1/xray/:address           -> read a wallet from Solana and risk-check its holdings
+ *   POST /v1/xray {holdings:[{mint, amount}], solAmount} -> risk overview of a whole wallet
  *   POST /v1/execute {signedTransaction, requestId}  -> lands the signed swap (Jupiter)
  */
 import { isSolanaAddress } from './address.mjs'
 import { UpstreamError } from './coingecko.mjs'
+import { SOL_MINT } from './jupiter.mjs'
 import { buildReport } from './risk.mjs'
 
 const json = (status, body, headers = {}) =>
@@ -31,7 +34,10 @@ async function optional(label, missing, fn) {
 export function createApp({
   coingecko,
   jupiter,
+  solana = null,
   icon = null,
+  xrayScanLimit = 10,
+  xrayMinValueUsd = 1,
   cacheTtlMs = 45_000,
   rateLimitPerMinute = 40,
   now = () => Date.now(),
@@ -68,23 +74,122 @@ export function createApp({
     if (!token) {
       report = buildReport({ address, token: null }, now())
     } else {
-      const [info, pools, holders] = await Promise.all([
+      const [info, pools, holders, tokenCandles] = await Promise.all([
         optional('token_info', missing, () => coingecko.tokenInfo(address)),
         optional('pools', missing, () => coingecko.tokenPools(address)),
         optional('top_holders', missing, () => coingecko.topHolders(address)),
+        coingecko.tokenOhlcv(address).catch(() => null),
       ])
       const mainPool = [...(pools?.data ?? [])].sort(
         (a, b) => Number(b.attributes?.reserve_in_usd ?? 0) - Number(a.attributes?.reserve_in_usd ?? 0),
       )[0]
-      const trades = mainPool
-        ? await optional('trades', missing, () => coingecko.poolTrades(mainPool.attributes.address, address))
-        : null
-      report = buildReport({ address, token, info, pools, holders, trades }, now())
+      const [trades, poolCandles] = await Promise.all([
+        mainPool ? optional('trades', missing, () => coingecko.poolTrades(mainPool.attributes.address, address)) : null,
+        // The token-level chart needs a paid plan; the pool-level one works everywhere.
+        !tokenCandles && mainPool
+          ? optional('chart', missing, () => coingecko.poolOhlcv(mainPool.attributes.address, address))
+          : null,
+      ])
+      report = buildReport({ address, token, info, pools, holders, trades, ohlcv: tokenCandles ?? poolCandles }, now())
     }
     report.missing = missing
     cache.set(address, { at: now(), report })
     if (cache.size > 500) cache.delete(cache.keys().next().value)
     return report
+  }
+
+  /** Run `fn` over `items` with at most `limit` in flight, so a big wallet cannot burst the API. */
+  async function mapLimited(items, limit, fn) {
+    const results = new Array(items.length)
+    let next = 0
+    async function worker() {
+      while (next < items.length) {
+        const index = next++
+        results[index] = await fn(items[index])
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+    return results
+  }
+
+  /**
+   * Wallet X-ray: price every holding in one or two calls, then run the full risk scan
+   * on the most valuable ones. Read-only: the app sends public balances, nothing is signed.
+   */
+  async function xray(holdings, solAmount) {
+    const amounts = new Map()
+    for (const holding of holdings) amounts.set(holding.mint, (amounts.get(holding.mint) ?? 0) + holding.amount)
+    if (solAmount > 0) amounts.set(SOL_MINT, (amounts.get(SOL_MINT) ?? 0) + solAmount)
+    const mints = [...amounts.keys()]
+
+    const market = new Map()
+    try {
+      for (let i = 0; i < mints.length; i += 50) {
+        const page = await coingecko.tokensMulti(mints.slice(i, i + 50))
+        for (const item of page?.data ?? []) {
+          const a = item.attributes ?? {}
+          if (a.address) market.set(a.address, a)
+        }
+      }
+    } catch (error) {
+      if (error instanceof UpstreamError && error.status === 429) throw error
+      // The batch endpoint needs a paid plan. Fall back to pricing tokens one at a time.
+      market.clear()
+      await mapLimited(mints.slice(0, 25), 4, async (mint) => {
+        const single = await coingecko.token(mint).catch(() => null)
+        const a = single?.data?.attributes
+        if (a?.address) market.set(a.address, a)
+      })
+    }
+
+    const tokens = mints.map((mint) => {
+      const a = market.get(mint)
+      const amount = amounts.get(mint)
+      const priceUsd = a?.price_usd == null ? null : Number(a.price_usd)
+      return {
+        mint,
+        isNative: mint === SOL_MINT,
+        symbol: mint === SOL_MINT ? 'SOL' : (a?.symbol ?? null),
+        name: mint === SOL_MINT ? 'Solana' : (a?.name ?? null),
+        imageUrl: a?.image_url ?? null,
+        amount,
+        priceUsd,
+        valueUsd: priceUsd === null ? null : priceUsd * amount,
+        liquidityUsd: a?.total_reserve_in_usd == null ? null : Number(a.total_reserve_in_usd),
+        listed: Boolean(a),
+        verdict: null,
+        topIssue: null,
+      }
+    })
+    tokens.sort((a, b) => (b.valueUsd ?? -1) - (a.valueUsd ?? -1))
+
+    const toScan = tokens
+      .filter((t) => t.listed && !t.isNative && (t.valueUsd ?? 0) >= xrayMinValueUsd)
+      .slice(0, xrayScanLimit)
+    await mapLimited(toScan, 3, async (token) => {
+      try {
+        const report = await scan(token.mint)
+        if (!report.found) return
+        token.verdict = { level: report.verdict.level, score: report.verdict.score, headline: report.verdict.headline }
+        const worst = report.checks.find((c) => c.level === 'danger') ?? report.checks.find((c) => c.level === 'warn')
+        token.topIssue = worst?.title ?? null
+      } catch {
+        // Leave this holding unscanned; the app offers a tap-through to scan it on its own.
+      }
+    })
+
+    const sum = (list) => list.reduce((total, t) => total + (t.valueUsd ?? 0), 0)
+    const byLevel = (level) => tokens.filter((t) => t.verdict?.level === level)
+    return {
+      totalValueUsd: sum(tokens),
+      highRiskUsd: sum(byLevel('high')),
+      cautionUsd: sum(byLevel('medium')),
+      lowRiskUsd: sum(byLevel('low')) + sum(tokens.filter((t) => t.isNative)),
+      scannedCount: tokens.filter((t) => t.verdict).length,
+      unlistedCount: tokens.filter((t) => !t.listed).length,
+      tokens,
+      fetchedAt: new Date(now()).toISOString(),
+    }
   }
 
   return async function handle(request, { ip = 'unknown' } = {}) {
@@ -133,6 +238,39 @@ export function createApp({
           return json(400, { error: 'slippageBps must be between 1 and 5000.' })
         }
         return json(200, await jupiter.order({ outputMint: mint, amountLamports: lamports, taker, slippageBps }))
+      }
+
+      const xrayMatch = path.match(/^\/v1\/xray\/([^/]+)$/)
+      if (xrayMatch && request.method === 'GET') {
+        const address = decodeURIComponent(xrayMatch[1])
+        if (!isSolanaAddress(address)) return json(400, { error: 'That is not a valid Solana address.' })
+        let wallet
+        try {
+          if (!solana) throw new UpstreamError(502, 'not configured')
+          wallet = await solana.readHoldings(address)
+        } catch {
+          // The app reads the balances itself and retries through POST /v1/xray.
+          return json(502, { error: 'Could not read this wallet from Solana right now.', code: 'rpc_unavailable' })
+        }
+        if (wallet.holdings.length === 0 && wallet.solAmount === 0) return json(200, { empty: true })
+        const skipped = Math.max(0, wallet.holdings.length - 80)
+        const report = await xray(wallet.holdings.slice(0, 80), wallet.solAmount)
+        return json(200, { empty: false, skipped, report })
+      }
+
+      if (path === '/v1/xray' && request.method === 'POST') {
+        const body = await request.json().catch(() => null)
+        const holdings = body?.holdings
+        const solAmount = body?.solAmount ?? 0
+        const validAmount = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0
+        if (!Array.isArray(holdings) || holdings.length > 80 || !validAmount(solAmount)) {
+          return json(400, { error: 'holdings must be a list of at most 80 tokens.' })
+        }
+        if (!holdings.every((h) => h && isSolanaAddress(h.mint) && validAmount(h.amount))) {
+          return json(400, { error: 'Each holding needs a valid mint address and a non-negative amount.' })
+        }
+        if (holdings.length === 0 && solAmount === 0) return json(400, { error: 'This wallet has nothing to scan.' })
+        return json(200, await xray(holdings, solAmount))
       }
 
       if (path === '/v1/execute' && request.method === 'POST') {

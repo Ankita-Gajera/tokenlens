@@ -12,9 +12,11 @@ import { formatError } from '@/utils/format-error'
 import { showToast } from '@/utils/show-toast'
 import { CoingeckoAttribution } from './coingecko-attribution'
 import { ScanFeatureBuy } from './scan-feature-buy'
+import { ScanUiChart } from './scan-ui-chart'
 import { ScanUiChecks } from './scan-ui-checks'
 import { ScanUiHolders, ScanUiMarket, ScanUiPools, ScanUiTrades } from './scan-ui-market'
 import { ScanUiVerdict } from './scan-ui-verdict'
+import { ScanUiWhales } from './scan-ui-whales'
 import { useRememberScan } from './use-recent-scans'
 import { useScanReport } from './use-scan-report'
 
@@ -124,8 +126,10 @@ export function ScanFeatureReport({ address }: { address: string }) {
               </AppText>
             ) : null}
             <ScanUiChecks checks={report.checks} />
+            {report.chart ? <ScanUiChart chart={report.chart} /> : null}
             <ScanUiMarket report={report} />
             <ScanUiTrades report={report} />
+            {report.whales ? <ScanUiWhales whales={report.whales} /> : null}
             <ScanUiHolders report={report} />
             <ScanUiPools report={report} />
             <CoingeckoAttribution />

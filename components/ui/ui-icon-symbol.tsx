@@ -12,6 +12,7 @@ const MAPPING = {
   'gearshape.fill': 'settings',
   'wallet.pass.fill': 'wallet',
   'qrcode.viewfinder': 'qr-code-scanner',
+  stethoscope: 'troubleshoot',
 } as const satisfies Record<string, ComponentProps<typeof MaterialIcons>['name']>
 
 export type UiIconSymbolName = keyof typeof MAPPING
