@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router'
+import { toPublicKey } from '@/utils/to-public-key'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { AccountFeatureSend } from '@/components/account/account-feature-send'
 import { AppView } from '@/components/app-view'
@@ -13,7 +14,7 @@ export default function Send() {
 
   return (
     <AppView style={{ flex: 1, padding: 16 }}>
-      <AccountFeatureSend address={account.address} />
+      <AccountFeatureSend address={toPublicKey(account.address)} />
     </AppView>
   )
 }

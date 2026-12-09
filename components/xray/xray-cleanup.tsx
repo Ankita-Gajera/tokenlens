@@ -1,4 +1,5 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import { toPublicKey } from '@/utils/to-public-key'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import * as Haptics from 'expo-haptics'
@@ -63,7 +64,7 @@ export function XrayCleanup({ address, onDone }: { address: string; onDone: () =
     mutationFn: async (picked: CleanupCandidate[]) => {
       if (!account) throw new Error('Connect your wallet first.')
       const { blockhash, minContextSlot } = await api.blockhash()
-      const batches = buildCleanupTransactions(account.address, picked, blockhash)
+      const batches = buildCleanupTransactions(toPublicKey(account.address), picked, blockhash)
       const signatures = await signAndSendTransactions(
         batches.map((b) => b.transaction),
         minContextSlot,

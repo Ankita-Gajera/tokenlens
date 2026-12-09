@@ -3,6 +3,7 @@
  * Request/Response API so it runs on Node (see server.mjs) or any edge runtime.
  *
  *   GET  /health
+ *   GET  /.well-known/assetlinks.json -> Digital Asset Links, so wallets can verify the app's identity
  *   GET  /icon.png                    -> app icon shown by the wallet when connecting
  *   GET  /v1/scan/:address           -> plain-language risk report (Coingecko API)
  *   GET  /v1/order?mint&amount&taker[&pay=SOL|SKR][&slippageBps] -> quote + unsigned swap tx (Jupiter)
@@ -44,6 +45,7 @@ export function createApp({
   solana = null,
   seeker = null,
   icon = null,
+  assetLinks = null,
   xrayScanLimit = 10,
   seekerScanLimit = 25,
   cleanupLimit = 40,
@@ -259,6 +261,10 @@ export function createApp({
       })
     }
     if (path === '/' || path === '/health') return json(200, { ok: true, service: 'tokenlens-proxy' })
+    // Wallets verify the app's Mobile Wallet Adapter identity against this file.
+    if (path === '/.well-known/assetlinks.json' && assetLinks) {
+      return json(200, assetLinks, { 'cache-control': 'public, max-age=3600' })
+    }
     // App icon for the wallet's connect screen (Mobile Wallet Adapter identity.icon).
     if (path === '/icon.png' && icon) {
       return new Response(icon, {

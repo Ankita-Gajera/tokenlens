@@ -1,4 +1,5 @@
 import { AppButton } from '@/components/app-button'
+import { toPublicKey } from '@/utils/to-public-key'
 import { AppView } from '@/components/app-view'
 import { AppText } from '@/components/app-text'
 import { PublicKey } from '@solana/web3.js'
@@ -10,7 +11,9 @@ import { useRequestAirdrop } from '@/components/account/use-request-airdrop'
 export function AccountFeatureAirdrop({ back }: { back: () => void }) {
   const { account } = useMobileWallet()
   const amount = 1
-  const requestAirdrop = useRequestAirdrop({ address: account?.address as PublicKey })
+  const requestAirdrop = useRequestAirdrop({
+    address: account ? toPublicKey(account.address) : (undefined as unknown as PublicKey),
+  })
 
   return (
     <AppView>

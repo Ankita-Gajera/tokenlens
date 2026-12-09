@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { toPublicKey } from '@/utils/to-public-key'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { fromUint8Array } from 'js-base64'
@@ -47,7 +48,7 @@ export function useVerifySeeker() {
         issuedAt: payload.issuedAt,
         expirationTime: payload.expirationTime,
       })
-      const address = output.account.address.toBase58()
+      const address = toPublicKey(output.account.address).toBase58()
       const result = await api.seekerVerify({
         address,
         signedMessage: fromUint8Array(new Uint8Array(output.signedMessage)),

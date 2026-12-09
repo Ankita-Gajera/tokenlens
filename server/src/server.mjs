@@ -3,10 +3,19 @@ import { createServer } from 'node:http'
 import { createApp } from './app.mjs'
 import { createCoingecko } from './coingecko.mjs'
 import { createJupiter } from './jupiter.mjs'
+import { buildAssetLinks } from './assetlinks.mjs'
 import { createSeeker } from './seeker.mjs'
 import { createSolana, PUBLIC_RPC } from './solana.mjs'
 
-const { COINGECKO_API_KEY, COINGECKO_PLAN = 'pro', JUPITER_API_KEY, SOLANA_RPC_URL, PORT = '8787' } = process.env
+const {
+  COINGECKO_API_KEY,
+  COINGECKO_PLAN = 'pro',
+  JUPITER_API_KEY,
+  SOLANA_RPC_URL,
+  ANDROID_PACKAGE = 'com.tokenlens.app',
+  ANDROID_CERT_SHA256,
+  PORT = '8787',
+} = process.env
 
 if (!COINGECKO_API_KEY) {
   console.warn('COINGECKO_API_KEY is not set. Requests will be keyless and heavily rate limited.')
@@ -20,6 +29,7 @@ const handle = createApp({
   solana,
   seeker: createSeeker({ rpc: solana.rpc }),
   icon: readIcon(),
+  assetLinks: buildAssetLinks(ANDROID_PACKAGE, ANDROID_CERT_SHA256),
 })
 
 function readIcon() {
