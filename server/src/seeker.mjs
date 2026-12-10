@@ -20,6 +20,20 @@ export function verifySolanaSignature(address, message, signature) {
   return verify(null, message, key, signature)
 }
 
+/**
+ * Mobile Wallet Adapter returns the signed message and signature as base64 text, and some client
+ * libraries pass that text on as bytes without decoding it, so what reaches the server can be
+ * base64 of the bytes or base64 of that base64 text. Return both readings; the caller keeps the
+ * one whose signature verifies.
+ */
+export function decodeCandidates(value) {
+  const once = Buffer.from(String(value), 'base64')
+  const candidates = [once]
+  const text = once.toString('latin1')
+  if (/^[A-Za-z0-9+/_-]+={0,2}$/.test(text)) candidates.push(Buffer.from(text, 'base64'))
+  return candidates
+}
+
 /** Pull the fields we check out of a Sign In With Solana message. */
 export function parseSiwsMessage(text) {
   const lines = text.split('\n')
@@ -96,14 +110,23 @@ export function createSeeker({
     /** Verify the signed sign-in message, then check SGT ownership. */
     async verify({ domain, address, signedMessage, signature }) {
       if (!isSolanaAddress(address)) return { verified: false, reason: 'invalid_address' }
-      const message = Buffer.from(signedMessage, 'base64')
-      const sig = Buffer.from(signature, 'base64')
+      // Find the encoding in which the signature actually verifies (see decodeCandidates).
+      let message = null
+      for (const m of decodeCandidates(signedMessage)) {
+        for (const sig of decodeCandidates(signature)) {
+          if (sig.length === 64 && verifySolanaSignature(address, m, sig)) {
+            message = m
+            break
+          }
+        }
+        if (message) break
+      }
+      if (!message) return { verified: false, reason: 'bad_signature' }
       const fields = parseSiwsMessage(message.toString('utf8'))
       if (fields.domain !== domain) return { verified: false, reason: 'wrong_domain' }
       if (fields.address !== address) return { verified: false, reason: 'wrong_address' }
       const expiresAt = fields.nonce ? nonces.get(fields.nonce) : undefined
       if (!expiresAt || expiresAt < now()) return { verified: false, reason: 'expired_nonce' }
-      if (!verifySolanaSignature(address, message, sig)) return { verified: false, reason: 'bad_signature' }
       nonces.delete(fields.nonce)
 
       const mints = await sgtMints(address)

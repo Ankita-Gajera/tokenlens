@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { toPublicKey } from '@/utils/to-public-key'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
-import { fromUint8Array } from 'js-base64'
+import { fromUint8Array, toUint8Array } from 'js-base64'
 import { api, type SeekerResult, withServerRetry } from '@/lib/api'
 
 const key = (address: string) => `tokenlens:seeker:v1:${address}`
@@ -31,6 +31,15 @@ export function useSeekerStatus(address: string | undefined) {
 }
 
 /**
+ * The wallet returns base64 text, and the wallet library hands that text over as bytes without
+ * decoding it. Decode it here so the server receives the real message and signature bytes.
+ */
+function walletBytes(value: Uint8Array): Uint8Array {
+  const text = String.fromCharCode(...value)
+  return /^[A-Za-z0-9+/_-]+={0,2}$/.test(text) ? toUint8Array(text) : value
+}
+
+/**
  * Prove wallet ownership with a Sign In With Solana message that carries a server nonce, then
  * let the server check onchain that the wallet holds a Seeker Genesis Token.
  */
@@ -51,8 +60,8 @@ export function useVerifySeeker() {
       const address = toPublicKey(output.account.address).toBase58()
       const body = {
         address,
-        signedMessage: fromUint8Array(new Uint8Array(output.signedMessage)),
-        signature: fromUint8Array(new Uint8Array(output.signature)),
+        signedMessage: fromUint8Array(walletBytes(new Uint8Array(output.signedMessage))),
+        signature: fromUint8Array(walletBytes(new Uint8Array(output.signature))),
       }
       const result = await withServerRetry(() => api.seekerVerify(body))
       const status: SeekerStatus = {

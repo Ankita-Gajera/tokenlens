@@ -124,13 +124,15 @@ test('verify: rejects non-holders, forged signatures, wrong domain, wrong addres
   forged.body.signature = wallet().sign(Buffer.from(forged.body.signedMessage, 'base64')).toString('base64')
   assert.equal((await (await forged.verify()).json()).reason, 'bad_signature')
 
+  // A validly signed message for another site is rejected for its domain.
   const wrongDomain = await signInFlow(setup(true).handle, w, (m) => m.replace('proxy.test wants', 'evil.test wants'))
   assert.equal((await (await wrongDomain.verify()).json()).reason, 'wrong_domain')
 
   const other = wallet()
   const wrongAddress = await signInFlow(setup(true).handle, w)
   wrongAddress.body.address = other.address
-  assert.equal((await (await wrongAddress.verify()).json()).reason, 'wrong_address')
+  // Claiming someone else's address fails because the signature is not theirs.
+  assert.equal((await (await wrongAddress.verify()).json()).reason, 'bad_signature')
 
   const s = setup(true)
   const late = await signInFlow(s.handle, w)
@@ -199,4 +201,31 @@ test('seeker routes are unavailable when not configured, and mint check validate
   const ok = await (await h(new Request('http://x/v1/seeker/mint/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'))).json()
   assert.equal(ok.isSeekerGenesisToken, true)
   assert.equal((await h(new Request('http://x/v1/seeker/verify', { method: 'POST', body: '{}' }))).status, 400)
+})
+
+test('verify: accepts the double-base64 form that the React Native wallet library produces', async () => {
+  const { handle } = setup(true)
+  const w = wallet()
+  const payload = await (await handle(new Request('https://proxy.test/v1/seeker/nonce'))).json()
+  const message = Buffer.from(siws(payload, w.address))
+  // The wallet returns base64 text; the library turns that text into bytes; the app base64-encodes those bytes.
+  const twice = (bytes) => Buffer.from(bytes.toString('base64'), 'utf8').toString('base64')
+  const body = { address: w.address, signedMessage: twice(message), signature: twice(w.sign(message)) }
+  const res = await handle(
+    new Request('https://proxy.test/v1/seeker/verify', { method: 'POST', body: JSON.stringify(body) }),
+  )
+  assert.deepEqual(await res.json(), { verified: true, mint: 'SGTmint' })
+
+  // A tampered message in the same form is still rejected.
+  const p2 = await (await handle(new Request('https://proxy.test/v1/seeker/nonce'))).json()
+  const m2 = Buffer.from(siws(p2, w.address))
+  const forged = {
+    address: w.address,
+    signedMessage: twice(Buffer.from(m2.toString().replace('proxy.test', 'evil.test'))),
+    signature: twice(w.sign(m2)),
+  }
+  const res2 = await handle(
+    new Request('https://proxy.test/v1/seeker/verify', { method: 'POST', body: JSON.stringify(forged) }),
+  )
+  assert.equal((await res2.json()).reason, 'bad_signature')
 })
