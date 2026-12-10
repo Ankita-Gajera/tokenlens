@@ -3,7 +3,7 @@ import { toPublicKey } from '@/utils/to-public-key'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { fromUint8Array } from 'js-base64'
-import { api, type SeekerResult } from '@/lib/api'
+import { api, type SeekerResult, withServerRetry } from '@/lib/api'
 
 const key = (address: string) => `tokenlens:seeker:v1:${address}`
 
@@ -39,7 +39,7 @@ export function useVerifySeeker() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: async (): Promise<SeekerResult & { address: string }> => {
-      const payload = await api.seekerNonce()
+      const payload = await withServerRetry(() => api.seekerNonce())
       const output = await signIn({
         domain: payload.domain,
         uri: payload.uri,
@@ -49,11 +49,12 @@ export function useVerifySeeker() {
         expirationTime: payload.expirationTime,
       })
       const address = toPublicKey(output.account.address).toBase58()
-      const result = await api.seekerVerify({
+      const body = {
         address,
         signedMessage: fromUint8Array(new Uint8Array(output.signedMessage)),
         signature: fromUint8Array(new Uint8Array(output.signature)),
-      })
+      }
+      const result = await withServerRetry(() => api.seekerVerify(body))
       const status: SeekerStatus = {
         verified: result.verified,
         mint: result.verified ? result.mint : null,

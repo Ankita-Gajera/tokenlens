@@ -231,6 +231,24 @@ export function warmUpServer() {
   fetch(`${AppConfig.apiUrl}/health`).catch(() => {})
 }
 
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Retry a request while the server is asleep or the network blips (common right after the phone
+ * switches back from the wallet app). Only for requests that are safe to send twice.
+ */
+export async function withServerRetry<T>(fn: () => Promise<T>, attempts = 4): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn()
+    } catch (error) {
+      const retryable = error instanceof ApiError && (error.status === 0 || error.waking)
+      if (!retryable || attempt >= attempts) throw error
+      await wait(attempt * 2500)
+    }
+  }
+}
+
 export const api = {
   scan: (address: string) => request<ScanReport>(`/v1/scan/${address}`),
   /** The server reads the wallet from Solana itself. Fails with code `rpc_unavailable` if it cannot. */

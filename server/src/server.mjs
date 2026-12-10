@@ -53,7 +53,14 @@ const server = createServer(async (req, res) => {
       chunks.push(chunk)
     }
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD'
-    const request = new Request(`http://${req.headers.host ?? 'localhost'}${req.url}`, {
+    // Behind Render's proxy the connection is plain HTTP; the original scheme is in x-forwarded-proto.
+    const proto =
+      String(req.headers['x-forwarded-proto'] ?? 'http')
+        .split(',')[0]
+        .trim() === 'https'
+        ? 'https'
+        : 'http'
+    const request = new Request(`${proto}://${req.headers.host ?? 'localhost'}${req.url}`, {
       method: req.method,
       headers: { 'content-type': req.headers['content-type'] ?? 'application/json' },
       body: hasBody ? Buffer.concat(chunks) : undefined,

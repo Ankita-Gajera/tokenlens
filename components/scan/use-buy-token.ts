@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { fromUint8Array, toUint8Array } from 'js-base64'
 import { type PayToken, toBaseUnits } from '@/constants/tokens'
-import { api } from '@/lib/api'
+import { api, withServerRetry } from '@/lib/api'
 
 /** Live quote for spending `amount` of `pay` (SOL or SKR) on `mint`. Refreshes while the panel is open. */
 export function useSwapQuote({
@@ -41,7 +41,9 @@ export function useBuyToken({ mint }: { mint: string }) {
     mutationFn: async ({ amount, pay }: { amount: number; pay: PayToken }) => {
       if (!account) throw new Error('Connect a wallet first.')
       // Orders expire within seconds, so never sign the one that was only used for display.
-      const order = await api.order({ mint, taker: account.address.toString(), amount: toBaseUnits(amount, pay), pay })
+      const order = await withServerRetry(() =>
+        api.order({ mint, taker: account.address.toString(), amount: toBaseUnits(amount, pay), pay }),
+      )
       const transaction = VersionedTransaction.deserialize(toUint8Array(order.transaction))
       const signed = await signTransaction(transaction)
       const result = await api.execute({

@@ -11,7 +11,7 @@ import { ClusterNetwork } from '@/components/cluster/cluster-network'
 import { useCluster } from '@/components/cluster/cluster-provider'
 import { ScanUiCard } from '@/components/scan/scan-ui-card'
 import { RiskColors } from '@/constants/risk'
-import { api, type CleanupCandidate, type TxStatus } from '@/lib/api'
+import { api, type CleanupCandidate, type TxStatus, withServerRetry } from '@/lib/api'
 import { buildCleanupTransactions, MAX_ACCOUNTS_PER_RUN } from '@/lib/cleanup-tx'
 import { ellipsify } from '@/utils/ellipsify'
 import { formatWalletError } from '@/utils/format-error'
@@ -63,7 +63,7 @@ export function XrayCleanup({ address, onDone }: { address: string; onDone: () =
   const run = useMutation({
     mutationFn: async (picked: CleanupCandidate[]) => {
       if (!account) throw new Error('Connect your wallet first.')
-      const { blockhash, minContextSlot } = await api.blockhash()
+      const { blockhash, minContextSlot } = await withServerRetry(() => api.blockhash())
       const batches = buildCleanupTransactions(toPublicKey(account.address), picked, blockhash)
       const signatures = await signAndSendTransactions(
         batches.map((b) => b.transaction),

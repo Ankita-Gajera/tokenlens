@@ -7,25 +7,40 @@ import { AppConfig } from '@/constants/app-config'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { View } from 'react-native'
 import { Image } from 'expo-image'
-import { useState } from 'react'
-import { showError } from '@/utils/show-error'
+import { useEffect, useState } from 'react'
+import { useMobileWallet } from '@wallet-ui/react-native-web3js'
+import { formatWalletError } from '@/utils/format-error'
 
 export default function SignIn() {
-  const { signIn, continueAsGuest } = useAuth()
+  const { continueAsGuest } = useAuth()
+  const { connect } = useMobileWallet()
   const [isSigningIn, setIsSigningIn] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [slow, setSlow] = useState(false)
 
-  // Sign-in goes through the wallet, which can decline or fail the request.
-  async function handleSignIn() {
+  // If the wallet never hands control back, explain the most common cause instead of spinning.
+  useEffect(() => {
+    if (!isSigningIn) return
+    const timer = setTimeout(() => setSlow(true), 15_000)
+    return () => clearTimeout(timer)
+  }, [isSigningIn])
+
+  // Plain Mobile Wallet Adapter authorization: the most widely supported way to connect.
+  // Signing happens later, when the user buys, cleans up or verifies a Seeker.
+  async function handleConnect() {
     if (isSigningIn) {
       return
     }
+    setError(null)
+    setSlow(false)
     setIsSigningIn(true)
     try {
-      await signIn()
-      // We only get here when sign-in succeeded, so it is safe to navigate.
+      await connect()
+      // Enter the app straight away; the connected account is already stored by the wallet library.
+      continueAsGuest()
       router.replace('/')
-    } catch (error) {
-      showError('Could not sign in', error)
+    } catch (err) {
+      setError(`Could not connect: ${formatWalletError(err)}`)
     } finally {
       setIsSigningIn(false)
     }
@@ -55,11 +70,22 @@ export default function SignIn() {
           </AppText>
         </View>
         <View style={{ gap: 8, marginBottom: 16 }}>
+          {error ? (
+            <AppText style={{ color: '#d64545', fontSize: 14, marginHorizontal: 24, textAlign: 'center' }}>
+              {error}
+            </AppText>
+          ) : null}
+          {isSigningIn && slow ? (
+            <AppText style={{ fontSize: 13, marginHorizontal: 24, opacity: 0.75, textAlign: 'center' }}>
+              Waiting for your wallet. If it did not come back to TokenLens, set TokenLens battery usage to No
+              restrictions in Android settings, then try again.
+            </AppText>
+          ) : null}
           <AppButton
             variant="filled"
             style={{ marginHorizontal: 16 }}
             disabled={isSigningIn}
-            onPress={() => void handleSignIn()}
+            onPress={() => void handleConnect()}
           >
             {isSigningIn ? 'Connecting…' : 'Connect wallet'}
           </AppButton>
