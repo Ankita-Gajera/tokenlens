@@ -1,9 +1,8 @@
-import { useThemeColor } from '@/hooks/use-theme-color'
-import { View, type ViewProps } from 'react-native'
 import React from 'react'
+import { View, type ViewProps } from 'react-native'
+import { useTheme } from '@/components/theme/theme-provider'
 
 export function AppView({ style, ...otherProps }: ViewProps) {
-  const backgroundColor = useThemeColor({}, 'background')
-
-  return <View style={[{ backgroundColor, gap: 8 }, style]} {...otherProps} />
+  const { c } = useTheme()
+  return <View style={[{ backgroundColor: c.bg, gap: 8 }, style]} {...otherProps} />
 }

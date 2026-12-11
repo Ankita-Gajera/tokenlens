@@ -124,3 +124,32 @@ test('blockhash and tx-status endpoints', async () => {
   assert.equal((await handle(new Request('http://x/v1/tx-status'))).status, 400)
   assert.equal((await createApp({ coingecko: {}, jupiter: {} })(new Request('http://x/v1/blockhash'))).status, 502)
 })
+
+test('tokens endpoint returns logo and price cards, and rejects bad input', async () => {
+  const handle = appWith([], async (mints) => ({
+    data: mints
+      .filter((mint) => mint === JUP)
+      .map((mint) => ({
+        attributes: {
+          address: mint,
+          symbol: 'JUP',
+          name: 'Jupiter',
+          image_url: 'https://img/jup.png',
+          price_usd: '0.19',
+        },
+      })),
+  }))
+  const ok = await handle(new Request(`http://localhost/v1/tokens?mints=${JUP},${SPAM}`))
+  assert.equal(ok.status, 200)
+  const body = await ok.json()
+  assert.deepEqual(body.tokens[0], {
+    mint: JUP,
+    symbol: 'JUP',
+    name: 'Jupiter',
+    imageUrl: 'https://img/jup.png',
+    priceUsd: 0.19,
+  })
+  assert.deepEqual(body.tokens[1], { mint: SPAM, symbol: null, name: null, imageUrl: null, priceUsd: null })
+  assert.equal((await handle(new Request('http://localhost/v1/tokens'))).status, 400)
+  assert.equal((await handle(new Request('http://localhost/v1/tokens?mints=nope'))).status, 400)
+})

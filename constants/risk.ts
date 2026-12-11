@@ -1,21 +1,24 @@
+import type { ThemeColors } from '@/constants/theme'
 import type { CheckLevel, VerdictLevel } from '@/lib/api'
 
-export const RiskColors = {
-  ok: '#1f9d55',
-  warn: '#d9822b',
-  danger: '#d64545',
-  unknown: '#7b8794',
-} as const
+const LEVEL = { low: 'ok', medium: 'warn', high: 'danger', unknown: 'unknown' } as const
 
-export const checkColor = (level: CheckLevel) => RiskColors[level]
+export interface RiskTone {
+  /** Strong colour for bars, dots and gauge arcs. */
+  solid: string
+  /** Soft background for chips and icon badges. */
+  bg: string
+  /** Text colour that stays readable on `bg` and on the card. */
+  fg: string
+}
 
-export const verdictColor = (level: VerdictLevel) =>
-  level === 'low'
-    ? RiskColors.ok
-    : level === 'medium'
-      ? RiskColors.warn
-      : level === 'high'
-        ? RiskColors.danger
-        : RiskColors.unknown
+export function checkTone(c: ThemeColors, level: CheckLevel): RiskTone {
+  if (level === 'ok') return { solid: c.ok, bg: c.okBg, fg: c.okFg }
+  if (level === 'warn') return { solid: c.warn, bg: c.warnBg, fg: c.warnFg }
+  if (level === 'danger') return { solid: c.bad, bg: c.badBg, fg: c.badFg }
+  return { solid: c.unknown, bg: c.fill, fg: c.mut }
+}
 
-export const checkIcon = { ok: 'check-circle', warn: 'error', danger: 'cancel', unknown: 'help' } as const
+export const verdictTone = (c: ThemeColors, level: VerdictLevel) => checkTone(c, LEVEL[level])
+
+export const checkIcon = { ok: 'check', warn: 'priority-high', danger: 'close', unknown: 'question-mark' } as const

@@ -1,20 +1,37 @@
-import { PropsWithChildren } from 'react'
-import { DarkTheme as AppThemeDark, DefaultTheme as AppThemeLight, ThemeProvider } from 'expo-router'
-import { useColorScheme } from 'react-native'
+import { PropsWithChildren, useMemo } from 'react'
+import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router'
+import { ThemeModeProvider, useTheme } from '@/components/theme/theme-provider'
+
+function NavigationTheme({ children }: PropsWithChildren) {
+  const { c, isDark } = useTheme()
+  const theme = useMemo(() => {
+    const base = isDark ? DarkTheme : DefaultTheme
+    return {
+      ...base,
+      dark: isDark,
+      colors: {
+        ...base.colors,
+        primary: c.primary,
+        background: c.bg,
+        card: c.bg,
+        text: c.ink,
+        border: c.line,
+        notification: c.bad,
+      },
+    }
+  }, [c, isDark])
+  return <ThemeProvider value={theme}>{children}</ThemeProvider>
+}
 
 export function useAppTheme() {
-  const colorScheme = useColorScheme()
-  const isDark = colorScheme === 'dark'
-  const theme = isDark ? AppThemeDark : AppThemeLight
-  return {
-    colorScheme,
-    isDark,
-    theme,
-  }
+  const { isDark } = useTheme()
+  return { colorScheme: isDark ? ('dark' as const) : ('light' as const), isDark }
 }
 
 export function AppTheme({ children }: PropsWithChildren) {
-  const { theme } = useAppTheme()
-
-  return <ThemeProvider value={theme}>{children}</ThemeProvider>
+  return (
+    <ThemeModeProvider>
+      <NavigationTheme>{children}</NavigationTheme>
+    </ThemeModeProvider>
+  )
 }

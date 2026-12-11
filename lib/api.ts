@@ -249,7 +249,17 @@ export async function withServerRetry<T>(fn: () => Promise<T>, attempts = 4): Pr
   }
 }
 
+export interface TokenCard {
+  mint: string
+  symbol: string | null
+  name: string | null
+  imageUrl: string | null
+  priceUsd: number | null
+}
+
 export const api = {
+  /** Logo, name and price for a few tokens, keyed by mint address. */
+  tokens: (mints: string[]) => request<{ tokens: TokenCard[] }>(`/v1/tokens?mints=${mints.join(',')}`),
   scan: (address: string) => request<ScanReport>(`/v1/scan/${address}`),
   /** The server reads the wallet from Solana itself. Fails with code `rpc_unavailable` if it cannot. */
   xrayAddress: (address: string) =>

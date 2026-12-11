@@ -12,9 +12,27 @@ export const PAY_TOKENS: Record<PayToken, { mint: string; decimals: number; pres
 
 export const toBaseUnits = (amount: number, pay: PayToken) => Math.round(amount * 10 ** PAY_TOKENS[pay].decimals)
 
-/** One-tap scans on the home screen: the Seeker token first, then two well-known tokens. */
+const CG = 'https://coin-images.coingecko.com/coins/images'
+
+/**
+ * One-tap scans on the home screen: the Seeker token first, then two well-known tokens.
+ * `logo` is only a first paint; the home screen refreshes logo and price by mint address.
+ */
 export const QUICK_SCANS = [
-  { symbol: 'SKR', label: 'Seeker', mint: SKR_MINT },
-  { symbol: 'JUP', label: 'Jupiter', mint: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN' },
-  { symbol: 'BONK', label: 'Bonk', mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263' },
+  { symbol: 'SKR', label: 'Seeker', mint: SKR_MINT, logo: `${CG}/70974/large/seeker-logo.jpg` },
+  {
+    symbol: 'JUP',
+    label: 'Jupiter',
+    mint: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
+    logo: `${CG}/34188/large/jup.png`,
+  },
+  {
+    symbol: 'BONK',
+    label: 'Bonk',
+    mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+    logo: `${CG}/28600/large/bonk.jpg`,
+  },
 ]
+
+/** Logos for the sample report on the welcome screen. */
+export const SAMPLE_LOGOS = { JUP: `${CG}/34188/large/jup.png`, PYTH: `${CG}/31924/large/pyth.png` }

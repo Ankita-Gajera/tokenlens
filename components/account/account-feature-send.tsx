@@ -1,57 +1,58 @@
-import { AppButton } from '@/components/app-button'
-import { AppView } from '@/components/app-view'
-import { AppText } from '@/components/app-text'
 import { PublicKey } from '@solana/web3.js'
-import { ActivityIndicator, TextInput, View } from 'react-native'
 import React, { useState } from 'react'
+import { ActivityIndicator, StyleSheet, TextInput, View } from 'react-native'
+import { AppButton } from '@/components/app-button'
+import { AppText } from '@/components/app-text'
 import { useTransferSol } from '@/components/account/use-transfer-sol'
-import { useThemeColor } from '@/hooks/use-theme-color'
+import { cardSurface, useStyles, useTheme } from '@/components/theme/theme-provider'
+import { Font, type ThemeColors } from '@/constants/theme'
+import { isSolanaAddress } from '@/lib/parse-scan'
 
 export function AccountFeatureSend({ address }: { address: PublicKey }) {
+  const { c } = useTheme()
+  const styles = useStyles(makeStyles)
   const transferSol = useTransferSol({ address })
   const [destinationAddress, setDestinationAddress] = useState('')
-  const [amount, setAmount] = useState('1')
-  const backgroundColor = useThemeColor({ light: '#f0f0f0', dark: '#333333' }, 'background')
-  const textColor = useThemeColor({ light: '#000000', dark: '#ffffff' }, 'text')
+  const [amount, setAmount] = useState('0.01')
+  const value = parseFloat(amount)
+  const ready = Number.isFinite(value) && value > 0 && isSolanaAddress(destinationAddress.trim())
 
   return (
-    <AppView>
-      <AppText type="subtitle">Send SOL from the connected wallet.</AppText>
+    <View style={{ gap: 18 }}>
+      <AppText style={styles.lead}>Send SOL from the connected wallet. Your wallet asks you to approve.</AppText>
       {transferSol.isPending ? (
-        <ActivityIndicator />
+        <ActivityIndicator color={c.primary} />
       ) : (
-        <View style={{ gap: 16 }}>
-          <AppText>Amount (SOL)</AppText>
-          <TextInput
-            style={{
-              backgroundColor,
-              color: textColor,
-              borderWidth: 1,
-              borderRadius: 25,
-              paddingHorizontal: 16,
-            }}
-            value={amount}
-            onChangeText={setAmount}
-            keyboardType="numeric"
-          />
-          <AppText>Destination Address</AppText>
-          <TextInput
-            style={{
-              backgroundColor,
-              color: textColor,
-              borderWidth: 1,
-              borderRadius: 25,
-              paddingHorizontal: 16,
-            }}
-            value={destinationAddress}
-            onChangeText={setDestinationAddress}
-          />
-
+        <View style={{ gap: 14 }}>
+          <View style={{ gap: 6 }}>
+            <AppText style={styles.label}>Amount (SOL)</AppText>
+            <TextInput
+              accessibilityLabel="Amount in SOL"
+              keyboardType="numeric"
+              onChangeText={setAmount}
+              placeholderTextColor={c.mut}
+              style={[cardSurface(c), styles.input]}
+              value={amount}
+            />
+          </View>
+          <View style={{ gap: 6 }}>
+            <AppText style={styles.label}>Destination address</AppText>
+            <TextInput
+              accessibilityLabel="Destination address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              onChangeText={setDestinationAddress}
+              placeholder="Solana wallet address"
+              placeholderTextColor={c.mut}
+              style={[cardSurface(c), styles.input]}
+              value={destinationAddress}
+            />
+          </View>
           <AppButton
-            disabled={transferSol.isPending}
+            disabled={!ready}
             onPress={() => {
               transferSol
-                .mutateAsync({ amount: parseFloat(amount), destination: new PublicKey(destinationAddress) })
+                .mutateAsync({ amount: value, destination: new PublicKey(destinationAddress.trim()) })
                 .then(() => {
                   console.log(`Sent ${amount} SOL to ${destinationAddress}`)
                 })
@@ -63,9 +64,24 @@ export function AccountFeatureSend({ address }: { address: PublicKey }) {
           </AppButton>
         </View>
       )}
+      {transferSol.isSuccess ? <AppText style={[styles.lead, { color: c.okFg }]}>Sent.</AppText> : null}
       {transferSol.isError ? (
-        <AppText style={{ color: 'red', fontSize: 12 }}>{`${transferSol.error.message}`}</AppText>
+        <AppText style={[styles.lead, { color: c.badFg }]}>{`${transferSol.error.message}`}</AppText>
       ) : null}
-    </AppView>
+    </View>
   )
 }
+
+const makeStyles = (c: ThemeColors) =>
+  StyleSheet.create({
+    lead: { color: c.mut, fontSize: 15, lineHeight: 22 },
+    label: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
+    input: {
+      borderRadius: 18,
+      color: c.ink,
+      fontFamily: Font[500],
+      fontSize: 15,
+      minHeight: 54,
+      paddingHorizontal: 16,
+    },
+  })

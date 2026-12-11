@@ -1,13 +1,14 @@
-import { WalletUiDropdown } from '@/components/solana/wallet-ui-dropdown'
 import { Stack } from 'expo-router'
+import { useHeaderOptions } from '@/constants/header'
 
 export default function Layout() {
+  const headerOptions = useHeaderOptions()
   return (
-    <Stack screenOptions={{ headerTitle: 'Account', headerRight: () => <WalletUiDropdown /> }}>
-      <Stack.Screen name="index" />
-      <Stack.Screen name="airdrop" options={{ headerTitle: 'Airdrop', headerRight: () => null }} />
-      <Stack.Screen name="send" options={{ headerTitle: 'Send', headerRight: () => null }} />
-      <Stack.Screen name="receive" options={{ headerTitle: 'Receive', headerRight: () => null }} />
+    <Stack screenOptions={headerOptions}>
+      <Stack.Screen name="index" options={{ headerShown: false }} />
+      <Stack.Screen name="airdrop" options={{ headerTitle: 'Airdrop' }} />
+      <Stack.Screen name="send" options={{ headerTitle: 'Send' }} />
+      <Stack.Screen name="receive" options={{ headerTitle: 'Receive' }} />
     </Stack>
   )
 }

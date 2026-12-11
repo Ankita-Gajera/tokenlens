@@ -13,7 +13,7 @@ export default function Receive() {
   }
 
   return (
-    <AppView style={{ flex: 1, padding: 16 }}>
+    <AppView style={{ flex: 1, paddingHorizontal: 20, paddingTop: 12 }}>
       <AccountFeatureReceive address={toPublicKey(account.address)} />
     </AppView>
   )

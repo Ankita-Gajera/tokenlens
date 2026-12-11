@@ -9,6 +9,8 @@ export interface RecentScan {
   address: string
   symbol: string | null
   name: string | null
+  /** Missing on scans saved by an older version of the app. */
+  imageUrl?: string | null
   level: VerdictLevel
   score: number | null
   at: number
@@ -36,6 +38,7 @@ export function useRememberScan() {
         address: report.address,
         symbol: report.symbol,
         name: report.name,
+        imageUrl: report.imageUrl,
         level: report.verdict.level,
         score: report.verdict.score,
         at: Date.now(),

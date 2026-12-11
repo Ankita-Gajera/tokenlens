@@ -305,6 +305,32 @@ export function createApp({
         )
       }
 
+      // Lightweight cards for the home screen: symbol, name, logo and price for a few tokens.
+      if (path === '/v1/tokens' && request.method === 'GET') {
+        const mints = [...new Set((url.searchParams.get('mints') ?? '').split(',').filter(Boolean))]
+        if (mints.length === 0 || mints.length > 12 || !mints.every(isSolanaAddress)) {
+          return json(400, { error: 'Send 1 to 12 valid token addresses in "mints".' })
+        }
+        const page = await coingecko.tokensMulti(mints)
+        const found = new Map((page?.data ?? []).map((item) => [item.attributes?.address, item.attributes]))
+        return json(
+          200,
+          {
+            tokens: mints.map((mint) => {
+              const a = found.get(mint)
+              return {
+                mint,
+                symbol: a?.symbol ?? null,
+                name: a?.name ?? null,
+                imageUrl: a?.image_url && a.image_url !== 'missing.png' ? a.image_url : null,
+                priceUsd: a?.price_usd == null ? null : Number(a.price_usd),
+              }
+            }),
+          },
+          { 'cache-control': 'public, max-age=60' },
+        )
+      }
+
       const xrayMatch = path.match(/^\/v1\/xray\/([^/]+)$/)
       if (xrayMatch && request.method === 'GET') {
         const address = decodeURIComponent(xrayMatch[1])

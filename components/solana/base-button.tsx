@@ -1,35 +1,30 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import React from 'react'
+import { Pressable, StyleSheet } from 'react-native'
 import { AppText } from '@/components/app-text'
-import { StyleSheet, TouchableOpacity } from 'react-native'
-import { UiIconSymbol } from '@/components/ui/ui-icon-symbol'
-import { useWalletUiTheme } from '@/components/solana/use-wallet-ui-theme'
+import { cardSurface, useTheme } from '@/components/theme/theme-provider'
 
+/** The small rounded wallet button used in headers and in "connect to continue" prompts. */
 export function BaseButton({ disabled, label, onPress }: { disabled?: boolean; label: string; onPress?: () => void }) {
-  const { backgroundColor, borderColor, textColor } = useWalletUiTheme()
+  const { c } = useTheme()
   return (
-    <TouchableOpacity
+    <Pressable
+      accessibilityRole="button"
       disabled={disabled}
-      style={[
-        styles.trigger,
-        { backgroundColor, borderColor, flexDirection: 'row', alignItems: 'center', gap: 8 },
-        disabled ? styles.disabled : null,
-      ]}
       onPress={onPress}
+      style={({ pressed }) => [
+        cardSurface(c),
+        styles.trigger,
+        { opacity: disabled ? 0.5 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] },
+      ]}
     >
-      <UiIconSymbol name="wallet.pass.fill" color={textColor} />
-      <AppText>{label}</AppText>
-    </TouchableOpacity>
+      <MaterialIcons name="account-balance-wallet" color={c.primaryInk} size={18} />
+      <AppText style={[styles.label, { color: c.primaryInk }]}>{label}</AppText>
+    </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
-  disabled: {
-    opacity: 0.5,
-  },
-  trigger: {
-    borderWidth: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 50,
-  },
+  trigger: { alignItems: 'center', borderRadius: 20, flexDirection: 'row', gap: 7, height: 40, paddingHorizontal: 14 },
+  label: { fontSize: 13.5, fontWeight: '700', lineHeight: 18 },
 })

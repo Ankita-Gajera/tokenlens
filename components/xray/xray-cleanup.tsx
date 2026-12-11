@@ -1,4 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import { useStyles, useTheme } from '@/components/theme/theme-provider'
+import type { ThemeColors } from '@/constants/theme'
 import { toPublicKey } from '@/utils/to-public-key'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
@@ -10,7 +12,6 @@ import { AppText } from '@/components/app-text'
 import { ClusterNetwork } from '@/components/cluster/cluster-network'
 import { useCluster } from '@/components/cluster/cluster-provider'
 import { ScanUiCard } from '@/components/scan/scan-ui-card'
-import { RiskColors } from '@/constants/risk'
 import { api, type CleanupCandidate, type TxStatus, withServerRetry } from '@/lib/api'
 import { buildCleanupTransactions, MAX_ACCOUNTS_PER_RUN } from '@/lib/cleanup-tx'
 import { ellipsify } from '@/utils/ellipsify'
@@ -42,6 +43,8 @@ function confirmCleanup(selected: CleanupCandidate[]) {
  * wallet through Mobile Wallet Adapter.
  */
 export function XrayCleanup({ address, onDone }: { address: string; onDone: () => void }) {
+  const { c } = useTheme()
+  const styles = useStyles(makeStyles)
   const { account, signAndSendTransactions } = useMobileWallet()
   const { selectedCluster, getExplorerUrl } = useCluster()
   const [requested, setRequested] = useState(false)
@@ -105,14 +108,14 @@ export function XrayCleanup({ address, onDone }: { address: string; onDone: () =
   return (
     <ScanUiCard title="Clean up this wallet">
       {!onMainnet ? (
-        <AppText style={styles.note}>Switch the cluster to Mainnet in Settings to clean up this wallet.</AppText>
+        <AppText style={styles.note}>Switch the network to Mainnet in Settings to clean up this wallet.</AppText>
       ) : run.isSuccess ? (
         <View style={{ gap: 8 }}>
           <View style={styles.row}>
             <MaterialIcons
               name={run.data.closed > 0 ? 'check-circle' : 'error'}
               size={24}
-              color={run.data.closed > 0 ? RiskColors.ok : RiskColors.danger}
+              color={run.data.closed > 0 ? c.ok : c.bad}
             />
             <AppText style={[styles.strong, { flex: 1 }]}>
               {run.data.closed > 0
@@ -131,7 +134,7 @@ export function XrayCleanup({ address, onDone }: { address: string; onDone: () =
                 Transaction {i + 1}:{' '}
                 {s.status === 'confirmed' ? 'confirmed' : s.status === 'failed' ? 'failed' : 'still pending'}
               </AppText>
-              <MaterialIcons name="open-in-new" size={18} color="#8a9299" />
+              <MaterialIcons name="open-in-new" size={18} color={c.mut} />
             </Pressable>
           ))}
           <AppButton
@@ -156,12 +159,10 @@ export function XrayCleanup({ address, onDone }: { address: string; onDone: () =
           </AppButton>
         </View>
       ) : find.isPending ? (
-        <ActivityIndicator />
+        <ActivityIndicator color={c.primary} />
       ) : find.isError ? (
         <View style={{ gap: 8 }}>
-          <AppText style={[styles.note, { color: RiskColors.danger, opacity: 1 }]}>
-            {formatWalletError(find.error)}
-          </AppText>
+          <AppText style={[styles.note, { color: c.badFg }]}>{formatWalletError(find.error)}</AppText>
           <AppButton variant="plain" onPress={() => void find.refetch()}>
             Try again
           </AppButton>
@@ -207,14 +208,12 @@ export function XrayCleanup({ address, onDone }: { address: string; onDone: () =
             <AppText style={styles.note}>There is more to clean. Run it again after this batch.</AppText>
           ) : null}
           {run.isError ? (
-            <AppText style={[styles.note, { color: RiskColors.danger, opacity: 1 }]}>
-              {formatWalletError(run.error)}
-            </AppText>
+            <AppText style={[styles.note, { color: c.badFg }]}>{formatWalletError(run.error)}</AppText>
           ) : null}
           <AppButton
             variant="filled"
             disabled={picked.length === 0 || run.isPending}
-            style={{ marginTop: 6, opacity: picked.length === 0 || run.isPending ? 0.4 : 1 }}
+            style={{ marginTop: 6 }}
             onPress={() => {
               void confirmCleanup(picked).then((ok) => {
                 if (ok) run.mutate(picked)
@@ -242,9 +241,15 @@ function CheckRow({
   detail: string
   onPress: () => void
 }) {
+  const { c } = useTheme()
+  const styles = useStyles(makeStyles)
   return (
     <Pressable accessibilityRole="checkbox" accessibilityState={{ checked }} onPress={onPress} style={styles.row}>
-      <MaterialIcons name={checked ? 'check-box' : 'check-box-outline-blank'} size={24} color="#8a9299" />
+      <MaterialIcons
+        name={checked ? 'check-box' : 'check-box-outline-blank'}
+        size={24}
+        color={checked ? c.primary : c.mut}
+      />
       <View style={{ flex: 1 }}>
         <AppText style={styles.strong}>{title}</AppText>
         <AppText style={styles.note}>{detail}</AppText>
@@ -253,8 +258,9 @@ function CheckRow({
   )
 }
 
-const styles = StyleSheet.create({
-  row: { alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 48 },
-  strong: { fontSize: 15, fontWeight: '600', lineHeight: 21 },
-  note: { fontSize: 13, lineHeight: 18, opacity: 0.7 },
-})
+const makeStyles = (c: ThemeColors) =>
+  StyleSheet.create({
+    row: { alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 48 },
+    strong: { fontSize: 15, fontWeight: '700', lineHeight: 21 },
+    note: { color: c.mut, fontSize: 13, lineHeight: 19 },
+  })

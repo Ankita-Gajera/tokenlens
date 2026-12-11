@@ -1,61 +1,66 @@
-import Color from 'color'
-import { useTheme } from 'expo-router'
+import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { PropsWithChildren } from 'react'
-import { Pressable, PressableProps, StyleSheet, Text } from 'react-native'
+import { Pressable, PressableProps, StyleSheet } from 'react-native'
+import { AppText } from '@/components/app-text'
+import { useTheme } from '@/components/theme/theme-provider'
 
 type AppButtonProps = PropsWithChildren<
   Omit<PressableProps, 'children'> & {
+    /** Background of a filled button. Defaults to the brand violet. */
     color?: string
-    variant?: 'filled' | 'plain' | 'tinted'
+    icon?: keyof typeof MaterialIcons.glyphMap
+    variant?: 'filled' | 'outline' | 'tinted' | 'plain'
   }
 >
 
-export function AppButton({
-  android_ripple,
-  children,
-  color: customColor,
-  style,
-  variant = 'tinted',
-  ...props
-}: AppButtonProps) {
-  const { colors, fonts } = useTheme()
-  const color = customColor ?? (colors.primary as string)
-  const backgroundColor =
-    variant === 'plain' ? 'transparent' : variant === 'filled' ? color : Color(color).fade(0.85).string()
-  const textColor =
-    variant === 'filled' ? (Color(color).isDark() ? 'white' : Color(color).darken(0.71).string()) : color
+/**
+ * filled: the one main action on a screen. outline: a calm secondary action.
+ * tinted: a light violet helper action. plain: a text link.
+ */
+export function AppButton({ children, color, disabled, icon, style, variant = 'tinted', ...props }: AppButtonProps) {
+  const { c } = useTheme()
+  const filled = variant === 'filled'
+  const backgroundColor = filled
+    ? (color ?? c.primary)
+    : variant === 'tinted'
+      ? c.primarySoft
+      : variant === 'outline'
+        ? c.card
+        : 'transparent'
+  const textColor = filled ? c.onPrimary : variant === 'outline' ? c.ink : (color ?? c.primaryInk)
 
   return (
     <Pressable
       {...props}
-      android_ripple={{
-        color: Color(textColor).fade(0.85).string(),
-        radius: 40,
-        ...android_ripple,
-      }}
+      disabled={disabled}
       role="button"
       style={(state) => [
-        { backgroundColor, opacity: state.pressed ? 0.3 : 1 },
         styles.button,
+        { backgroundColor, opacity: disabled ? 0.45 : 1, transform: [{ scale: state.pressed ? 0.975 : 1 }] },
+        filled && !disabled && !color ? { boxShadow: c.shadowPrimary } : null,
+        variant === 'outline' ? { borderColor: c.line, borderWidth: 1.5, boxShadow: c.shadowCard } : null,
+        variant === 'plain' ? styles.plain : null,
         typeof style === 'function' ? style(state) : style,
       ]}
     >
-      <Text style={[{ color: textColor }, fonts.regular, styles.text]}>{children}</Text>
+      {icon ? <MaterialIcons name={icon} size={20} color={textColor} /> : null}
+      <AppText style={[styles.text, { color: textColor }]}>{children}</AppText>
     </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
   button: {
+    alignItems: 'center',
     borderCurve: 'continuous',
-    borderRadius: 40,
-    paddingHorizontal: 24,
-    paddingVertical: 10,
+    borderRadius: 18,
+    flexDirection: 'row',
+    gap: 8,
+    justifyContent: 'center',
+    minHeight: 56,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
   },
-  text: {
-    fontSize: 14,
-    letterSpacing: 0.1,
-    lineHeight: 20,
-    textAlign: 'center',
-  },
+  plain: { minHeight: 46 },
+  text: { fontSize: 16, fontWeight: '700', letterSpacing: -0.1, lineHeight: 22, textAlign: 'center' },
 })

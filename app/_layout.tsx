@@ -1,4 +1,10 @@
 import { PortalHost } from '@rn-primitives/portal'
+import {
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+} from '@expo-google-fonts/plus-jakarta-sans'
 import { useFonts } from 'expo-font'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
@@ -11,6 +17,7 @@ import { useTrackLocations } from '@/hooks/use-track-locations'
 import { AppSplashController } from '@/components/app-splash-controller'
 import { useAuth } from '@/components/auth/auth-provider'
 import { warmUpServer } from '@/lib/api'
+import { useTheme } from '@/components/theme/theme-provider'
 
 SplashScreen.preventAutoHideAsync()
 
@@ -24,7 +31,10 @@ export default function RootLayout() {
     warmUpServer()
   }, [])
   const [loaded] = useFonts({
-    SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
   })
 
   const onLayoutRootView = useCallback(async () => {
@@ -50,11 +60,16 @@ export default function RootLayout() {
       <AppProviders>
         <AppSplashController />
         <RootNavigator />
-        <StatusBar style="auto" />
+        <ThemedStatusBar />
       </AppProviders>
       <PortalHost />
     </View>
   )
+}
+
+function ThemedStatusBar() {
+  const { isDark } = useTheme()
+  return <StatusBar style={isDark ? 'light' : 'dark'} />
 }
 
 function RootNavigator() {
