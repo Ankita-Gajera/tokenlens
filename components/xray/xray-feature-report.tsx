@@ -67,7 +67,9 @@ function Summary({ report, address }: { report: XrayReport; address: string }) {
       ? `${formatUsd(report.highRiskUsd)} (${share.toFixed(0)}%) of this wallet is in high-risk tokens.`
       : report.cautionUsd > 0
         ? 'No high-risk tokens found, but some holdings have warning signs.'
-        : 'No risky tokens found among the holdings we checked.'
+        : report.scannedCount === 0
+          ? 'No token here is worth $1 or more, so none was risk-checked. Tap any token to scan it.'
+          : 'No risky tokens found among the holdings we checked.'
   const tone = verdictTone(c, report.highRiskUsd > 0 ? 'high' : report.cautionUsd > 0 ? 'medium' : 'low')
 
   return (
@@ -221,7 +223,9 @@ export function XrayFeatureReport({ address }: { address: string }) {
   })
   const notes = [
     report.scannedCount < report.tokens.filter((t) => t.listed && !t.isNative).length
-      ? `The ${report.scannedCount} most valuable tokens were fully checked. Tap any other token to scan it.`
+      ? report.scannedCount === 0
+        ? 'Tokens worth less than $1 are not checked automatically. Tap any token to scan it.'
+        : `The ${report.scannedCount} most valuable ${report.scannedCount === 1 ? 'token was' : 'tokens were'} fully checked. Tap any other token to scan it.`
       : null,
     report.unlistedCount > 0
       ? `${report.unlistedCount} ${report.unlistedCount === 1 ? 'token has' : 'tokens have'} no market and ${report.unlistedCount === 1 ? 'is' : 'are'} not counted in the value.`
