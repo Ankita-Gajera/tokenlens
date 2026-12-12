@@ -4,37 +4,46 @@ A native Android app for Solana Seeker. Point the camera at a token QR code (or 
 
 Built for the **Seeker Mobile Apps** track of the Long Tail hackathon (Coingecko API x Superteam), started from the official `expo-web3js-wallet` Solana Mobile template.
 
-- APK: _add your GitHub release link here_
-- Demo video: _add your link here_
+- **APK:** [download the latest release](https://github.com/Ankita-Gajera/tokenlens/releases/latest)
+- **Demo video:** [watch on Google Drive](https://drive.google.com/file/d/1Zm7rkimvYDFZGwWZfJO2xULWFNa6PNPz/view) (77 seconds)
 
 > **Note for testers:** the backend runs on a free instance that sleeps when idle. The app wakes it as soon as it opens, but the first scan after a quiet period can still take up to a minute. Later scans are fast.
 
 ## Screenshots
 
-_Add two to four screenshots or GIFs here before submitting (scanner, risk report, buy panel, wallet approval)._
+|                                                Welcome                                                 |                                                     Scan                                                      |                                                   Safety report                                                    |
+| :----------------------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------------------------: |
+|  <img src="docs/screenshots/01-welcome.png" width="240" alt="Welcome screen with a sample report" />   | <img src="docs/screenshots/02-scan-home.png" width="240" alt="Scan home with token logos and recent scans" /> |         <img src="docs/screenshots/03-report.png" width="240" alt="Safety report for RENDER, score 68" />          |
+|                                             **High risk**                                              |                                               **Wallet X-ray**                                                |                                                      **Buy**                                                       |
+| <img src="docs/screenshots/04-high-risk.png" width="240" alt="High-risk report for GENNY, score 44" /> |         <img src="docs/screenshots/05-xray.png" width="240" alt="Wallet X-ray with value at risk" />          | <img src="docs/screenshots/06-buy.png" width="240" alt="Buy sheet with SOL or SKR and a high-risk confirmation" /> |
+
+Light and dark themes are both available (Settings, Appearance).
 
 ## How it works
 
-1. **Open.** Connect your wallet through Mobile Wallet Adapter (Sign in with Solana), or continue without one. Scanning needs no wallet; buying does.
+1. **Open.** Connect your wallet through Mobile Wallet Adapter, or continue without one. Scanning and X-ray need no wallet; buying, clean-up and Seeker verification do.
 2. **Scan.** The camera reads a QR code. TokenLens understands bare mint addresses, Solana Pay URIs (`solana:...?spl-token=<mint>`) and links from explorers, DEXes and launchpads. You can also paste from the clipboard.
-3. **Read the verdict.** One coloured card says _No major red flags_, _Be careful_ or _High risk_, with a 0 to 100 safety score and a one-sentence reason. Below it, every check is explained without jargon, worst first.
+3. **Read the verdict.** A score gauge and one headline say _No major red flags_, _Be careful_ or _High risk_, with a 0 to 100 safety score and a one-sentence reason. Below it, every check is explained without jargon, worst first.
 4. **See the market.** A touch-to-read price chart for the last three days, the biggest recent buys and sells, and a warning when one wallet is doing most of the selling.
 5. **X-ray a wallet.** Paste or scan any wallet address (or use your own) and TokenLens checks every token in it at once, showing how much of the wallet's value sits in high-risk tokens. It is read-only: balances are read from Solana and nothing is signed.
 6. **Clean up your wallet.** In your own wallet's X-ray, TokenLens finds empty token accounts and spam tokens that have no market anywhere. You choose what to remove; it burns the spam, closes the accounts and returns the rent (about 0.002 SOL each) to you, in transactions your wallet signs and sends.
 7. **Seeker.** One-tap SKR check on the home screen, pay with SOL or SKR when buying, and Seeker Genesis Token verification in Settings: a signed sign-in proves you own the wallet, the server checks the token onchain, and verified Seeker owners get a deeper X-ray (25 tokens fully checked instead of 10).
-8. **Buy.** Pick an amount in SOL, see what you get and the price impact, and approve the swap in your wallet. For high-risk tokens you must tick an acknowledgement first.
+8. **Buy.** Pick an amount in SOL or SKR, see what you get and the price impact, and approve the swap in your wallet. Unless a token has no major red flags, the Buy button is deliberately calm and points back to the flags; for high-risk tokens you must tick an acknowledgement first.
+9. **Real token logos, light and dark.** Every token shows its own logo from Coingecko, matched by mint address, with a lettered fallback when a token has none. Light and dark themes are chosen in Settings.
 
 ## How Coingecko API is used
 
 Coingecko API onchain data drives every part of the report. The app never calls Coingecko directly; the proxy in [`server/`](server) does, so the API key never ships in the APK.
 
-| Check in the app                                                             | Endpoint (`/onchain/networks/solana/...`) | Fields used                                                                                                                        |
-| ---------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Price, market cap, total liquidity                                           | `tokens/{address}`                        | `price_usd`, `market_cap_usd`, `fdv_usd`, `total_reserve_in_usd`, `volume_usd.h24`                                                 |
-| Mint authority, freeze authority, honeypot flag, developer holding, GT score | `tokens/{address}/info`                   | `mint_authority`, `freeze_authority`, `is_honeypot`, `developer_holding_percentage`, `gt_score`, `holders.distribution_percentage` |
-| Pool age, liquidity per pool, liquidity lock                                 | `tokens/{address}/pools?include=dex`      | `pool_created_at`, `reserve_in_usd`, `locked_liquidity_percentage`                                                                 |
-| Largest holders                                                              | `tokens/{address}/top_holders`            | `holders[].percentage`, `holders[].address`                                                                                        |
-| Sell pressure                                                                | `pools/{pool}/trades?token={address}`     | `kind`, `volume_in_usd` over the last 300 trades                                                                                   |
+| Check in the app                                                             | Endpoint (`/onchain/networks/solana/...`)                               | Fields used                                                                                                                        |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Price, market cap, total liquidity                                           | `tokens/{address}`                                                      | `price_usd`, `market_cap_usd`, `fdv_usd`, `total_reserve_in_usd`, `volume_usd.h24`                                                 |
+| Mint authority, freeze authority, honeypot flag, developer holding, GT score | `tokens/{address}/info`                                                 | `mint_authority`, `freeze_authority`, `is_honeypot`, `developer_holding_percentage`, `gt_score`, `holders.distribution_percentage` |
+| Pool age, liquidity per pool, liquidity lock                                 | `tokens/{address}/pools?include=dex`                                    | `pool_created_at`, `reserve_in_usd`, `locked_liquidity_percentage`                                                                 |
+| Largest holders                                                              | `tokens/{address}/top_holders`                                          | `holders[].percentage`, `holders[].address`                                                                                        |
+| Sell pressure, biggest recent trades, whale warning                          | `pools/{pool}/trades?token={address}`                                   | `kind`, `volume_in_usd`, `tx_from_address`, `tx_hash` over the last 300 trades                                                     |
+| Price chart (72 hours)                                                       | `tokens/{address}/ohlcv/hour` (falls back to `pools/{pool}/ohlcv/hour`) | `ohlcv_list`                                                                                                                       |
+| Wallet X-ray values, token logos and prices on the home screen               | `tokens/multi/{addresses}`                                              | `price_usd`, `image_url`, `symbol`, `name`, `total_reserve_in_usd`                                                                 |
 
 The scoring logic is in [`server/src/risk.mjs`](server/src/risk.mjs) and is unit tested in [`server/test/risk.test.mjs`](server/test/risk.test.mjs). If an endpoint is unavailable (for example `top_holders` on a plan that does not include it), that check is reported as "unknown" and lowers the score slightly; it is never shown as a pass.
 
@@ -43,8 +52,8 @@ Data is attributed on every screen that shows it, following the [attribution gui
 ## How Solana Mobile is used
 
 - **Template.** Scaffolded from the official `expo-web3js-wallet` template (`npx solana-mobile@latest create`).
-- **Mobile Wallet Adapter.** Connection and Sign in with Solana go through `@wallet-ui/react-native-web3js` (`components/auth/auth-provider.tsx`). The buy flow signs a swap transaction with `signTransaction` over MWA (`components/scan/use-buy-token.ts`).
-- **Onchain data.** Wallet X-ray reads SOL and SPL token balances (Token and Token-2022 programs) for any address directly from Solana RPC (`components/xray/use-xray.ts`), then values and risk-checks them with Coingecko API data.
+- **Mobile Wallet Adapter.** Connecting goes through `@wallet-ui/react-native-web3js` (`app/sign-in.tsx`). The buy flow signs a swap transaction with `signTransaction` over MWA (`components/scan/use-buy-token.ts`); Seeker verification uses Sign in with Solana.
+- **Onchain data.** Wallet X-ray reads SOL and SPL token balances (Token and Token-2022 programs) for any address from Solana RPC, on the server or on the phone as a fallback (`components/xray/use-xray.ts`), then values and risk-checks them with Coingecko API data.
 - **Wallet clean-up.** Builds SPL Token and Token-2022 `BurnChecked` and `CloseAccount` instructions (`lib/cleanup-tx.ts`) and sends them with Mobile Wallet Adapter's `signAndSendTransactions`; the rent returns to the owner. Only empty accounts and tokens with no market are offered, and burning needs an explicit confirmation.
 - **Seeker Genesis Token.** Sign In With Solana with a single-use server nonce, signature verified on the server (ed25519), then an onchain check that the wallet holds a Token-2022 token in the Seeker Genesis group (`server/src/seeker.mjs`), following Solana Mobile's "detecting Seeker users" guide.
 - **SKR.** SKR can be scanned in one tap and used to pay for swaps (Jupiter routes SKR to the chosen token).
@@ -110,7 +119,8 @@ For local development with a device or emulator, copy `.env.example` to `.env` a
 
 Install the APK on a Seeker, any Android phone, or an emulator, together with a Mobile Wallet Adapter wallet (on Seeker, the built-in Seed Vault Wallet; elsewhere Phantom, Solflare, or the Solana Mobile [Fake Wallet](https://docs.solanamobile.com/) for testing).
 
-- **Connect and sign:** open the app, tap _Connect wallet_, approve the sign-in message.
+- **Connect:** open the app, tap _Connect wallet_ and approve in the wallet.
+- **Sign:** Settings, _Verify Seeker Genesis Token_, approve the sign-in message (nothing is sent or spent).
 - **Scan:** tap _Scan QR code_, or paste `JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN`.
 - **Buy:** needs a wallet with a little mainnet SOL. Pick 0.01 SOL and approve in the wallet.
 - **Devnet:** Settings lets you switch to Devnet; the Wallet tab then supports airdrop and send for testing signing without real funds. Token reports and swaps are mainnet only.
@@ -135,4 +145,4 @@ TokenLens surfaces risk signals from public market data. It cannot detect every 
 
 ## Built during the hackathon
 
-Everything outside the template's wallet scaffolding was written for Long Tail (from 1 December 2026): the scanner, the risk engine and proxy, the report UI and the buy flow.
+Everything outside the template's wallet scaffolding was written for Long Tail (from 1 December 2026): the scanner, the risk engine and proxy, the report UI, Wallet X-ray and clean-up, Seeker verification, the buy flow and the light and dark design.
