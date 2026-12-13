@@ -1,20 +1,40 @@
 /**
  * Local notifications for watchlist alerts. Everything is created on the phone itself:
  * no push service, no account, and nothing leaves the device.
+ *
+ * expo-notifications is loaded on first use, inside a try, so a problem with it can only switch
+ * alerts off and never stop the app from starting.
  */
-import * as Notifications from 'expo-notifications'
+import type { NotificationResponse } from 'expo-notifications'
 import { Platform } from 'react-native'
 
 export const ALERT_CHANNEL = 'risk-alerts'
-const supported = Platform.OS === 'android' || Platform.OS === 'ios'
+type NotificationsModule = typeof import('expo-notifications')
+
+let cached: NotificationsModule | null | undefined
+function notifications(): NotificationsModule | null {
+  if (cached !== undefined) return cached
+  cached = null
+  if (Platform.OS === 'android' || Platform.OS === 'ios') {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      cached = require('expo-notifications') as NotificationsModule
+    } catch {
+      cached = null
+    }
+  }
+  return cached
+}
+
 let prepared = false
 
 /** Set up the Android channel and let alerts show while the app is open. Safe to call often. */
 export async function prepareAlerts(): Promise<void> {
-  if (!supported || prepared) return
+  const N = notifications()
+  if (!N || prepared) return
   prepared = true
   try {
-    Notifications.setNotificationHandler({
+    N.setNotificationHandler({
       handleNotification: async () => ({
         shouldShowBanner: true,
         shouldShowList: true,
@@ -23,10 +43,10 @@ export async function prepareAlerts(): Promise<void> {
       }),
     })
     if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync(ALERT_CHANNEL, {
+      await N.setNotificationChannelAsync(ALERT_CHANNEL, {
         name: 'Risk alerts',
         description: 'When a token on your watchlist gets riskier.',
-        importance: Notifications.AndroidImportance.HIGH,
+        importance: N.AndroidImportance.HIGH,
         vibrationPattern: [0, 200, 120, 200],
         lightColor: '#6C47FF',
       })
@@ -37,9 +57,10 @@ export async function prepareAlerts(): Promise<void> {
 }
 
 export async function alertsAllowed(): Promise<boolean> {
-  if (!supported) return false
+  const N = notifications()
+  if (!N) return false
   try {
-    return (await Notifications.getPermissionsAsync()).granted
+    return (await N.getPermissionsAsync()).granted
   } catch {
     return false
   }
@@ -47,13 +68,14 @@ export async function alertsAllowed(): Promise<boolean> {
 
 /** Ask for permission to notify (Android 13 and later show a system prompt the first time). */
 export async function requestAlerts(): Promise<boolean> {
-  if (!supported) return false
+  const N = notifications()
+  if (!N) return false
   try {
     await prepareAlerts()
-    const current = await Notifications.getPermissionsAsync()
+    const current = await N.getPermissionsAsync()
     if (current.granted) return true
     if (!current.canAskAgain) return false
-    return (await Notifications.requestPermissionsAsync()).granted
+    return (await N.requestPermissionsAsync()).granted
   } catch {
     return false
   }
@@ -61,11 +83,12 @@ export async function requestAlerts(): Promise<boolean> {
 
 /** Show a notification now. Resolves to false when notifications are off or unavailable. */
 export async function sendAlert(alert: { title: string; body: string; address?: string }): Promise<boolean> {
-  if (!supported) return false
+  const N = notifications()
+  if (!N) return false
   try {
     await prepareAlerts()
     if (!(await alertsAllowed())) return false
-    await Notifications.scheduleNotificationAsync({
+    await N.scheduleNotificationAsync({
       content: {
         title: alert.title,
         body: alert.body,
@@ -77,5 +100,32 @@ export async function sendAlert(alert: { title: string; body: string; address?: 
     return true
   } catch {
     return false
+  }
+}
+
+/** The token address carried by a tapped alert, if any. */
+function addressOf(response: NotificationResponse | null | undefined): { id: string; address: string } | null {
+  const address = response?.notification.request.content.data?.address
+  if (!response || typeof address !== 'string') return null
+  return { id: response.notification.request.identifier, address }
+}
+
+/**
+ * Call `open` with the alert that started the app, if any, and with every alert tapped afterwards.
+ * Returns a function that stops listening.
+ */
+export function onAlertTapped(open: (tap: { id: string; address: string }) => void): () => void {
+  const N = notifications()
+  if (!N) return () => {}
+  try {
+    const first = addressOf(N.getLastNotificationResponse())
+    if (first) open(first)
+    const subscription = N.addNotificationResponseReceivedListener((response) => {
+      const tap = addressOf(response)
+      if (tap) open(tap)
+    })
+    return () => subscription.remove()
+  } catch {
+    return () => {}
   }
 }
