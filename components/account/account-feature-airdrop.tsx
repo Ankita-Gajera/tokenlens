@@ -1,3 +1,5 @@
+import { formatWalletError } from '@/utils/format-error'
+import { showToast } from '@/utils/show-toast'
 import { AppButton } from '@/components/app-button'
 import { toPublicKey } from '@/utils/to-public-key'
 import { useTheme } from '@/components/theme/theme-provider'
@@ -29,11 +31,8 @@ export function AccountFeatureAirdrop({ back }: { back: () => void }) {
           onPress={() => {
             requestAirdrop
               .mutateAsync(amount)
-              .then(() => {
-                console.log(`Requested airdrop of ${amount} SOL to ${account?.address}`)
-                back()
-              })
-              .catch((err) => console.log(`Error requesting airdrop: ${err}`, err))
+              .then(() => back())
+              .catch((err) => showToast(formatWalletError(err), 'long'))
           }}
           variant="filled"
         >

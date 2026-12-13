@@ -248,7 +248,9 @@ function BuyBody({ report, symbol }: { report: ScanReport; symbol: string }) {
         {buy.isPending ? 'Waiting for wallet…' : `Buy with ${amount.toLocaleString('en-US')} ${pay}`}
       </AppButton>
       <AppText style={[styles.note, { textAlign: 'center' }]}>
-        Your wallet asks you to approve the swap. Not financial advice.
+        {buy.isPending
+          ? 'If your wallet stays open after you approve, switch back to TokenLens to finish.'
+          : 'Your wallet asks you to approve the swap. Not financial advice.'}
       </AppText>
     </View>
   )

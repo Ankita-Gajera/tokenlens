@@ -26,7 +26,9 @@ function confirmCleanup(selected: CleanupCandidate[]) {
   const lamports = selected.reduce((sum, c) => sum + c.lamports, 0)
   const lines = [
     `Close ${selected.length} token account${selected.length === 1 ? '' : 's'} and get back about ${sol(lamports)}.`,
-    burns > 0 ? `${burns} spam token${burns === 1 ? '' : 's'} will be burned first. This cannot be undone.` : null,
+    burns > 0
+      ? `${burns} token${burns === 1 ? '' : 's'} with no market will be burned first. This cannot be undone. Make sure none of them is an LP, staking or vault token: those hold real funds.`
+      : null,
     'Your wallet will ask you to approve.',
   ].filter(Boolean)
   return new Promise<boolean>((resolve) =>
@@ -192,7 +194,8 @@ export function XrayCleanup({ address, onDone }: { address: string; onDone: () =
           ) : null}
           {spam.length > 0 ? (
             <AppText style={[styles.note, { marginTop: 6 }]}>
-              Tokens with no market on any DEX (usually spam airdrops). Tick the ones to burn:
+              Tokens Coingecko has no market for, usually spam airdrops. LP, staking and vault receipt tokens can also
+              have no market while still holding real funds, so only tick tokens you recognise as spam:
             </AppText>
           ) : null}
           {spam.map((c) => (

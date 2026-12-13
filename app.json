@@ -65,7 +65,15 @@
       ],
       "expo-background-task",
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "# WorkManager (used by expo-background-task) creates its Room database and its workers by reflection.\n-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class androidx.work.impl.WorkDatabase_Impl { *; }\n-keep class * extends androidx.work.ListenableWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }\n-keep class androidx.work.** { *; }\n-keep class androidx.startup.** { *; }"
+          }
+        }
+      ]
     ],
     "experiments": {
       "reactCompiler": true,

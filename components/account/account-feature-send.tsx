@@ -1,3 +1,5 @@
+import { formatWalletError } from '@/utils/format-error'
+import { showToast } from '@/utils/show-toast'
 import { PublicKey } from '@solana/web3.js'
 import React, { useState } from 'react'
 import { ActivityIndicator, StyleSheet, TextInput, View } from 'react-native'
@@ -53,10 +55,8 @@ export function AccountFeatureSend({ address }: { address: PublicKey }) {
             onPress={() => {
               transferSol
                 .mutateAsync({ amount: value, destination: new PublicKey(destinationAddress.trim()) })
-                .then(() => {
-                  console.log(`Sent ${amount} SOL to ${destinationAddress}`)
-                })
-                .catch((err) => console.log(`Error sending SOL: ${err}`, err))
+                .then(() => showToast(`Sent ${amount} SOL`))
+                .catch((err) => showToast(formatWalletError(err), 'long'))
             }}
             variant="filled"
           >

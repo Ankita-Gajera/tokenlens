@@ -52,6 +52,11 @@ export function SeekerCard() {
           {seekerReasonText[verify.data.reason] ?? 'Verification failed.'}
         </AppText>
       ) : null}
+      {verify.isPending ? (
+        <AppText style={styles.note}>
+          If your wallet stays open after you approve, switch back to TokenLens to finish.
+        </AppText>
+      ) : null}
       {verify.isError ? (
         <AppText style={[styles.note, { color: c.badFg }]}>{formatWalletError(verify.error)}</AppText>
       ) : null}
