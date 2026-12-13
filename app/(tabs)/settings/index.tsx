@@ -4,6 +4,7 @@ import Constants from 'expo-constants'
 import { AppText } from '@/components/app-text'
 import { SeekerCard } from '@/components/seeker/seeker-card'
 import { SettingsUiAccount } from '@/components/settings/settings-ui-account'
+import { SettingsUiAlerts } from '@/components/settings/settings-ui-alerts'
 import { SettingsUiAppearance, SettingsUiCluster } from '@/components/settings/settings-ui-cluster'
 import { cardSurface, useTheme } from '@/components/theme/theme-provider'
 import { Rise } from '@/components/ui/rise'
@@ -28,6 +29,9 @@ export default function TabSettingsScreen() {
       </Rise>
       <Rise delay={60}>
         <SeekerCard />
+      </Rise>
+      <Rise delay={90}>
+        <SettingsUiAlerts />
       </Rise>
       <Rise delay={120}>
         <SettingsUiAppearance />

@@ -127,6 +127,22 @@ test('an established listed stablecoin is not flagged for issuer powers and exch
   assert.ok(report.verdict.score >= 85)
 })
 
+test('pool age: a few weeks is context for an established token, but a new pool still counts', () => {
+  const established = { coinId: 'usd-coin', liquidity: '25000000', top10: '42' }
+  const weeks = buildReport(fixture({ ...established, created: '2026-11-25T00:00:00Z' }), NOW)
+  assert.equal(check(weeks, 'age').title, 'Main pools opened 12 days ago')
+  assert.equal(check(weeks, 'age').soft, true)
+  assert.equal(weeks.verdict.level, 'low')
+
+  const days = buildReport(fixture({ ...established, created: '2026-12-04T00:00:00Z' }), NOW)
+  assert.equal(check(days, 'age').title, 'Very young (3 days old)')
+  assert.equal(check(days, 'age').soft, undefined)
+
+  const unlisted = buildReport(fixture({ created: '2026-11-25T00:00:00Z' }), NOW)
+  assert.equal(check(unlisted, 'age').title, 'Young (12 days old)')
+  assert.equal(check(unlisted, 'age').soft, undefined)
+})
+
 test('extreme concentration is still a red flag even on an established listed token', () => {
   const report = buildReport(fixture({ coinId: 'some-coin', liquidity: '5000000', top10: '95' }), NOW)
   assert.equal(check(report, 'holders').level, 'danger')

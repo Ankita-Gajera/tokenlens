@@ -25,6 +25,8 @@ import { ScanUiHolders, ScanUiMarket, ScanUiPools, ScanUiTrades } from './scan-u
 import { ScanUiSince } from './scan-ui-since'
 import { ScanUiVerdict } from './scan-ui-verdict'
 import { ScanUiWhales } from './scan-ui-whales'
+import { useMarkWatchSeen } from '@/components/watch/use-watchlist'
+import { WatchToggle } from '@/components/watch/watch-toggle'
 import { useRecentScans, useRememberScan } from './use-recent-scans'
 import { useScanReport } from './use-scan-report'
 
@@ -116,6 +118,12 @@ export function ScanFeatureReport({ address }: { address: string }) {
   const [buying, setBuying] = useState(false)
 
   const recent = useRecentScans()
+  const { mutate: markSeen } = useMarkWatchSeen()
+
+  // Reading the report is what an alert asks for, so its "new" mark is cleared here.
+  useEffect(() => {
+    if (report?.found) markSeen(report.address)
+  }, [report, markSeen])
 
   useEffect(() => {
     if (report?.found) remember(report)
@@ -233,6 +241,7 @@ export function ScanFeatureReport({ address }: { address: string }) {
               </AppText>
             ) : null}
             {change && saved ? <ScanUiSince change={change} now={saved.at} /> : null}
+            <WatchToggle report={report} />
             <ScanUiChecks checks={report.checks} />
             {report.chart ? <ScanUiChart chart={report.chart} /> : null}
             <ScanUiMarket report={report} />

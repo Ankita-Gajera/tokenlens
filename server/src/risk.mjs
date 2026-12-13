@@ -481,6 +481,16 @@ export function runChecks(n, now = Date.now()) {
         `Very young (${text} old)`,
         'Trading started less than a week ago, so there is little history to go on.',
       )
+    } else if (age < 30 * DAY && established) {
+      // Pools are only the ones trading most today. A widely held, listed token often moves to newer
+      // pools, so a few weeks here says little about the token itself.
+      add(
+        'age',
+        'warn',
+        `Main pools opened ${text} ago`,
+        'That is the age of its largest pools today, not of the token. Widely held tokens listed on Coingecko often move to newer pools, so this is shown as context only.',
+        { soft: true },
+      )
     } else if (age < 30 * DAY) {
       add('age', 'warn', `Young (${text} old)`, 'This token has under a month of trading history.')
     } else {

@@ -21,6 +21,7 @@ import { CoingeckoAttribution } from './coingecko-attribution'
 import { useClipboardAddress } from './use-clipboard-address'
 import { useClearRecentScans, useRecentScans } from './use-recent-scans'
 import { useTokenCards } from './use-token-cards'
+import { WatchlistSection } from '@/components/watch/watchlist-section'
 
 export function openReport(address: string) {
   router.push({ pathname: '/(tabs)/scan/[address]', params: { address } })
@@ -98,6 +99,7 @@ export function ScanFeatureHome() {
   const styles = useStyles(makeStyles)
   const [input, setInput] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [openedAt] = useState(() => Date.now())
   const recent = useRecentScans()
   const clearRecent = useClearRecentScans()
   const cards = useTokenCards(QUICK_SCANS.map((item) => item.mint))
@@ -240,6 +242,8 @@ export function ScanFeatureHome() {
           })}
         </View>
       </View>
+
+      <WatchlistSection now={openedAt} onOpen={openReport} />
 
       <View style={{ gap: 12 }}>
         <View style={styles.sectionRow}>

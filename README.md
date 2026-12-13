@@ -27,12 +27,13 @@ Light and dark themes are both available (Settings, Appearance).
 4. **Can I sell it?** Before you buy, TokenLens prices a small buy (0.1 SOL) and the sale of exactly what that buy returns, through Jupiter and without touching a wallet. If the buy can be priced and the sale cannot, the report says _No way to sell right now_ and the token is high risk: that is how honeypots behave. Otherwise it shows how much comes back, so taxes and thin liquidity are visible as one number.
 5. **Hidden token rules.** The token's mint is read from Solana. For Token-2022 tokens, TokenLens flags a built-in transfer tax (and its size), a permanent delegate that can move or burn your balance, accounts that start frozen, transfer hooks and non-transferable tokens. Mint and freeze authority come from the chain too.
 6. **What changed since last time.** Scan a token again later and the report shows how the score, liquidity and price moved since your previous check, and says so plainly when it got riskier. Recent scans on the home screen show the earlier score.
-7. **See the market.** A touch-to-read price chart for the last three days, the biggest recent buys and sells, and a warning when one wallet is doing most of the selling.
-8. **X-ray a wallet.** Paste or scan any wallet address (or use your own) and TokenLens checks every token in it at once, showing how much of the wallet's value sits in high-risk tokens. It is read-only: balances are read from Solana and nothing is signed.
-9. **Clean up your wallet.** In your own wallet's X-ray, TokenLens finds empty token accounts and spam tokens that have no market anywhere. You choose what to remove; it burns the spam, closes the accounts and returns the rent (about 0.002 SOL each) to you, in transactions your wallet signs and sends.
-10. **Seeker.** One-tap SKR check on the home screen, pay with SOL or SKR when buying, and Seeker Genesis Token verification in Settings: a signed sign-in proves you own the wallet, the server checks the token onchain, and verified Seeker owners get a deeper X-ray (25 tokens fully checked instead of 10).
-11. **Buy.** Pick an amount in SOL or SKR, see what you get and the price impact, and approve the swap in your wallet. Unless a token has no major red flags, the Buy button is deliberately calm and points back to the flags; for high-risk tokens you must tick an acknowledgement first.
-12. **Real token logos, light and dark.** Every token shows its own logo from Coingecko, matched by mint address, with a lettered fallback when a token has none. Light and dark themes are chosen in Settings.
+7. **Watchlist with risk alerts.** Turn on _Alert me if this gets riskier_ on any report (up to 8 tokens). TokenLens re-checks watched tokens in the background about every 15 minutes, and whenever the app is opened, and sends a phone notification when one gets worse: it can no longer be sold, a new red flag appears, the verdict drops, the score falls by 10 or more, or liquidity falls by 20% or more. Tapping the notification opens the report. Alerts are created on the phone itself, with no push service and no account.
+8. **See the market.** A touch-to-read price chart for the last three days, the biggest recent buys and sells, and a warning when one wallet is doing most of the selling.
+9. **X-ray a wallet.** Paste or scan any wallet address (or use your own) and TokenLens checks every token in it at once, showing how much of the wallet's value sits in high-risk tokens. It is read-only: balances are read from Solana and nothing is signed.
+10. **Clean up your wallet.** In your own wallet's X-ray, TokenLens finds empty token accounts and spam tokens that have no market anywhere. You choose what to remove; it burns the spam, closes the accounts and returns the rent (about 0.002 SOL each) to you, in transactions your wallet signs and sends.
+11. **Seeker.** One-tap SKR check on the home screen, pay with SOL or SKR when buying, and Seeker Genesis Token verification in Settings: a signed sign-in proves you own the wallet, the server checks the token onchain, and verified Seeker owners get a deeper X-ray (25 tokens fully checked instead of 10).
+12. **Buy.** Pick an amount in SOL or SKR, see what you get and the price impact, and approve the swap in your wallet. Unless a token has no major red flags, the Buy button is deliberately calm and points back to the flags; for high-risk tokens you must tick an acknowledgement first.
+13. **Real token logos, light and dark.** Every token shows its own logo from Coingecko, matched by mint address, with a lettered fallback when a token has none. Light and dark themes are chosen in Settings.
 
 ## How Coingecko API is used
 
@@ -63,7 +64,7 @@ Data is attributed on every screen that shows it, following the [attribution gui
 - **Sell check.** For every report the proxy asks Jupiter's Swap API for two quotes with no wallet attached: SOL to the token, then that exact amount back to SOL (`server/src/exit-check.mjs`). A rate limit or outage leaves the check out; it is never reported as "cannot sell".
 - **Token-2022 rules.** `getAccountInfo` on the mint (`server/src/solana.mjs`, `parseMint`) reads authorities and the transfer-fee, permanent-delegate, default-account-state, transfer-hook and non-transferable extensions, using the fee that is in force for the current epoch.
 - **Swap.** The proxy asks Jupiter's Swap API for an order (SOL to the scanned token), the wallet signs it, and the proxy submits the signed transaction to Jupiter's `/execute`, which lands and confirms it on mainnet.
-- **Phone-only features.** Camera QR scanning with torch (`expo-camera`), haptic feedback on scan and on swap result, clipboard paste and detection, and local scan history with change tracking.
+- **Phone-only features.** Camera QR scanning with torch (`expo-camera`), haptic feedback on scan and on swap result, clipboard paste and detection, local scan history with change tracking, and background watchlist checks with local notifications (`expo-background-task`, `expo-notifications`; rules in `lib/watchlist.ts`).
 - **Native app.** Expo / React Native with a native Android build. It is not a wrapped web app.
 
 ## Project layout
@@ -136,7 +137,7 @@ Install the APK on a Seeker, any Android phone, or an emulator, together with a 
 npm run typecheck           # TypeScript
 npm run lint:check          # ESLint
 npm run test:server         # proxy and risk engine unit tests
-npm run test:app            # scan history and change tracking
+npm run test:app            # scan history, change tracking and watchlist alert rules
 ```
 
 ## Security notes
