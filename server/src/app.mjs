@@ -58,6 +58,7 @@ export function createApp({
   exitDeadlineMs = 4500,
   chainDeadlineMs = 4000,
   rateLimitPerMinute = 40,
+  xrayPerMinute = 60,
   now = () => Date.now(),
 }) {
   const cache = new Map()
@@ -88,6 +89,16 @@ export function createApp({
   /** On-chain token rules. A missing or slow RPC only means those checks are left out. */
   const chainFor = (address) =>
     typeof solana?.mintInfo === 'function' ? within(chainDeadlineMs, solana.mintInfo(address)) : Promise.resolve(null)
+
+  // Wallet X-ray fans out into many Coingecko calls, so it also has a cap across all callers,
+  // which holds even if someone rotates or spoofs addresses to get around the per-IP limit.
+  let xrayWindow = { start: 0, count: 0 }
+  function xrayBusy() {
+    const t = now()
+    if (t - xrayWindow.start > 60_000) xrayWindow = { start: t, count: 0 }
+    xrayWindow.count += 1
+    return xrayWindow.count > xrayPerMinute
+  }
 
   function limited(ip) {
     const t = now()
@@ -294,6 +305,15 @@ export function createApp({
     }
   }
 
+  /** Decode one path segment; malformed escapes become an invalid address instead of a 500. */
+  const segment = (value) => {
+    try {
+      return decodeURIComponent(value)
+    } catch {
+      return ''
+    }
+  }
+
   return async function handle(request, { ip = 'unknown' } = {}) {
     const url = new URL(request.url)
     const path = url.pathname.replace(/\/+$/, '') || '/'
@@ -325,7 +345,7 @@ export function createApp({
     try {
       const scanMatch = path.match(/^\/v1\/scan\/([^/]+)$/)
       if (scanMatch && request.method === 'GET') {
-        const address = decodeURIComponent(scanMatch[1])
+        const address = segment(scanMatch[1])
         if (!isSolanaAddress(address)) return json(400, { error: 'That is not a valid Solana address.' })
         return json(200, await scan(address), { 'cache-control': 'public, max-age=30' })
       }
@@ -381,8 +401,10 @@ export function createApp({
 
       const xrayMatch = path.match(/^\/v1\/xray\/([^/]+)$/)
       if (xrayMatch && request.method === 'GET') {
-        const address = decodeURIComponent(xrayMatch[1])
+        const address = segment(xrayMatch[1])
         if (!isSolanaAddress(address)) return json(400, { error: 'That is not a valid Solana address.' })
+        if (xrayBusy())
+          return json(503, { error: 'Wallet X-ray is busy. Try again in a minute.' }, { 'retry-after': '60' })
         let wallet
         try {
           if (!solana) throw new UpstreamError(502, 'not configured')
@@ -415,12 +437,14 @@ export function createApp({
           return json(400, { error: 'Each holding needs a valid mint address and a non-negative amount.' })
         }
         if (holdings.length === 0 && solAmount === 0) return json(400, { error: 'This wallet has nothing to scan.' })
+        if (xrayBusy())
+          return json(503, { error: 'Wallet X-ray is busy. Try again in a minute.' }, { 'retry-after': '60' })
         return json(200, await xray(holdings, solAmount))
       }
 
       const cleanupMatch = path.match(/^\/v1\/cleanup\/([^/]+)$/)
       if (cleanupMatch && request.method === 'GET') {
-        const address = decodeURIComponent(cleanupMatch[1])
+        const address = segment(cleanupMatch[1])
         if (!isSolanaAddress(address)) return json(400, { error: 'That is not a valid Solana address.' })
         if (!solana) return json(502, { error: 'Solana access is not configured on the server.' })
         return json(200, await cleanup(address))
@@ -458,12 +482,15 @@ export function createApp({
         if (!body || !fields.every((f) => typeof body[f] === 'string' && body[f].length > 0 && body[f].length < 4000)) {
           return json(400, { error: 'address, signedMessage and signature are required.' })
         }
-        return json(200, await seeker.verify({ domain: url.host, ...body }))
+        // Only the three expected fields are passed on: the domain must come from this request,
+        // never from the body, or a sign-in message made for another site could be accepted.
+        const { address, signedMessage, signature } = body
+        return json(200, await seeker.verify({ address, signedMessage, signature, domain: url.host }))
       }
 
       const sgtMatch = path.match(/^\/v1\/seeker\/mint\/([^/]+)$/)
       if (sgtMatch && request.method === 'GET') {
-        const mint = decodeURIComponent(sgtMatch[1])
+        const mint = segment(sgtMatch[1])
         if (!isSolanaAddress(mint)) return json(400, { error: 'That is not a valid Solana address.' })
         return json(200, { mint, isSeekerGenesisToken: await seeker.isSgtMint(mint) })
       }

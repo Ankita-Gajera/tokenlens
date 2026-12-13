@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createApp } from './app.mjs'
+import { clientIp } from './client-ip.mjs'
 import { createCoingecko } from './coingecko.mjs'
 import { createJupiter } from './jupiter.mjs'
 import { buildAssetLinks } from './assetlinks.mjs'
@@ -65,10 +66,7 @@ const server = createServer(async (req, res) => {
       headers: { 'content-type': req.headers['content-type'] ?? 'application/json' },
       body: hasBody ? Buffer.concat(chunks) : undefined,
     })
-    const forwarded = String(req.headers['x-forwarded-for'] ?? '')
-      .split(',')[0]
-      .trim()
-    const response = await handle(request, { ip: forwarded || req.socket.remoteAddress || 'unknown' })
+    const response = await handle(request, { ip: clientIp(req) })
     res.writeHead(response.status, Object.fromEntries(response.headers))
     res.end(Buffer.from(await response.arrayBuffer()))
   } catch (error) {
