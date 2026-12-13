@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import Clipboard from '@react-native-clipboard/clipboard'
-import { Stack } from 'expo-router'
-import { useEffect, useState } from 'react'
+import { router, Stack } from 'expo-router'
+import { useEffect, useMemo, useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AppButton } from '@/components/app-button'
@@ -13,6 +13,7 @@ import type { ThemeColors } from '@/constants/theme'
 import type { ScanReport } from '@/lib/api'
 import { formatPct, formatPrice } from '@/lib/format'
 import { isSolanaAddress } from '@/lib/parse-scan'
+import { compareScans } from '@/lib/scan-history'
 import { ellipsify } from '@/utils/ellipsify'
 import { formatError } from '@/utils/format-error'
 import { showToast } from '@/utils/show-toast'
@@ -21,9 +22,10 @@ import { ScanFeatureBuy } from './scan-feature-buy'
 import { ScanUiChart } from './scan-ui-chart'
 import { ScanUiChecks } from './scan-ui-checks'
 import { ScanUiHolders, ScanUiMarket, ScanUiPools, ScanUiTrades } from './scan-ui-market'
+import { ScanUiSince } from './scan-ui-since'
 import { ScanUiVerdict } from './scan-ui-verdict'
 import { ScanUiWhales } from './scan-ui-whales'
-import { useRememberScan } from './use-recent-scans'
+import { useRecentScans, useRememberScan } from './use-recent-scans'
 import { useScanReport } from './use-scan-report'
 
 /** True once `active` has stayed true for `delayMs`. */
@@ -113,9 +115,18 @@ export function ScanFeatureReport({ address }: { address: string }) {
   const slow = useSlow(query.isPending, 6000)
   const [buying, setBuying] = useState(false)
 
+  const recent = useRecentScans()
+
   useEffect(() => {
     if (report?.found) remember(report)
   }, [report, remember])
+
+  // The saved entry for this token carries the earlier check it should be compared with.
+  const saved = recent.data?.find((item) => item.address === address)
+  const change = useMemo(
+    () => (report?.found && saved?.prev ? compareScans(saved, saved.prev) : null),
+    [report?.found, saved],
+  )
 
   if (!valid) {
     return (
@@ -147,7 +158,7 @@ export function ScanFeatureReport({ address }: { address: string }) {
   }
 
   const partial = report.found && report.missing.length > 0
-  const change = report.priceChange24hPct
+  const dayChange = report.priceChange24hPct
   // The verdict should lead the screen: Buy is the loud action only when the score is clean.
   const calm = report.verdict.level !== 'low'
 
@@ -199,10 +210,10 @@ export function ScanFeatureReport({ address }: { address: string }) {
           {report.found ? (
             <View style={{ alignItems: 'flex-end', gap: 2 }}>
               <AppText style={styles.price}>{formatPrice(report.priceUsd)}</AppText>
-              {change === null ? null : (
-                <View style={[styles.chip, { backgroundColor: change >= 0 ? c.okBg : c.badBg }]}>
-                  <AppText style={[styles.chipText, { color: change >= 0 ? c.okFg : c.badFg }]}>
-                    {formatPct(change)}
+              {dayChange === null ? null : (
+                <View style={[styles.chip, { backgroundColor: dayChange >= 0 ? c.okBg : c.badBg }]}>
+                  <AppText style={[styles.chipText, { color: dayChange >= 0 ? c.okFg : c.badFg }]}>
+                    {formatPct(dayChange)}
                   </AppText>
                 </View>
               )}
@@ -221,6 +232,7 @@ export function ScanFeatureReport({ address }: { address: string }) {
                 Some data could not be loaded right now, so those checks are marked as unknown.
               </AppText>
             ) : null}
+            {change && saved ? <ScanUiSince change={change} now={saved.at} /> : null}
             <ScanUiChecks checks={report.checks} />
             {report.chart ? <ScanUiChart chart={report.chart} /> : null}
             <ScanUiMarket report={report} />
@@ -231,7 +243,19 @@ export function ScanFeatureReport({ address }: { address: string }) {
             <CoingeckoAttribution />
           </>
         ) : (
-          <CoingeckoAttribution />
+          <>
+            <AppButton
+              variant="tinted"
+              icon="account-balance-wallet"
+              onPress={() => router.push({ pathname: '/(tabs)/xray/[address]', params: { address } })}
+            >
+              X-ray it as a wallet instead
+            </AppButton>
+            <AppText style={styles.muted}>
+              If this is a wallet address and not a token, X-ray shows what it holds and how risky those tokens are.
+            </AppText>
+            <CoingeckoAttribution />
+          </>
         )}
       </ScrollView>
 

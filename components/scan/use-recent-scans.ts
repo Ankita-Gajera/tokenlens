@@ -1,20 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ScanReport, VerdictLevel } from '@/lib/api'
+import type { ScanReport } from '@/lib/api'
+import { rememberScan, type RecentScan } from '@/lib/scan-history'
+
+export type { RecentScan } from '@/lib/scan-history'
 
 const KEY = 'tokenlens:recent-scans:v1'
-const MAX = 15
-
-export interface RecentScan {
-  address: string
-  symbol: string | null
-  name: string | null
-  /** Missing on scans saved by an older version of the app. */
-  imageUrl?: string | null
-  level: VerdictLevel
-  score: number | null
-  at: number
-}
 
 async function load(): Promise<RecentScan[]> {
   try {
@@ -34,16 +25,7 @@ export function useRememberScan() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: async (report: ScanReport) => {
-      const entry: RecentScan = {
-        address: report.address,
-        symbol: report.symbol,
-        name: report.name,
-        imageUrl: report.imageUrl,
-        level: report.verdict.level,
-        score: report.verdict.score,
-        at: Date.now(),
-      }
-      const next = [entry, ...(await load()).filter((item) => item.address !== report.address)].slice(0, MAX)
+      const next = rememberScan(await load(), report, Date.now())
       await AsyncStorage.setItem(KEY, JSON.stringify(next))
       return next
     },

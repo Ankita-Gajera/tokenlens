@@ -69,6 +69,35 @@ export function createJupiter({ apiKey, fetchImpl = fetch, timeoutMs = 12000, sl
       }
     },
 
+    /**
+     * Price a swap without a wallet (no transaction is built). Used for the "can I sell it?" probe.
+     * Returns { ok: true, outAmount } or { ok: false, noRoute: true } when Jupiter has no route;
+     * anything else (rate limit, outage, timeout) throws, so the caller can tell "no route" from "no answer".
+     */
+    async quote({ inputMint, outputMint, amount, timeoutMs: quoteTimeoutMs = 5000 }) {
+      const url = new URL(`${BASE}/order`)
+      url.searchParams.set('inputMint', inputMint)
+      url.searchParams.set('outputMint', outputMint)
+      url.searchParams.set('amount', String(amount))
+      const response = await fetchWithRetry(
+        fetchImpl,
+        sleep,
+        url,
+        () => ({ headers, signal: AbortSignal.timeout(quoteTimeoutMs) }),
+        { retries: 1 },
+      )
+      const body = await response.json().catch(() => null)
+      if (response.ok && body && /^[0-9]+$/.test(String(body.outAmount ?? '')) && BigInt(body.outAmount) > 0n) {
+        return { ok: true, outAmount: String(body.outAmount) }
+      }
+      const message = String(body?.error ?? body?.errorMessage ?? '')
+      // Jupiter answers 400 "Failed to get quotes" when no market can fill the swap.
+      if ((response.status === 400 && /quote|route/i.test(message)) || (response.ok && body)) {
+        return { ok: false, noRoute: true }
+      }
+      throw new UpstreamError(response.status, message || `Jupiter responded ${response.status}`)
+    },
+
     /** Hand the wallet-signed transaction back to Jupiter, which lands and confirms it. */
     async execute({ signedTransaction, requestId }) {
       const response = await fetchWithRetry(fetchImpl, sleep, `${BASE}/execute`, () => ({

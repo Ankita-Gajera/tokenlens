@@ -110,6 +110,35 @@ test('a Coingecko-listed issuer that can mint is only a warning', () => {
   assert.equal(report.verdict.level, 'medium')
 })
 
+test('an established listed stablecoin is not flagged for issuer powers and exchange-held supply', () => {
+  // Like USDT or USDC on Solana: issuer can mint and freeze, exchanges hold most of the supply.
+  const report = buildReport(
+    fixture({ mint: 'yes', freeze: 'yes', coinId: 'tether', liquidity: '5000000', top10: '61' }),
+    NOW,
+  )
+  assert.equal(check(report, 'mint').level, 'warn')
+  assert.equal(check(report, 'mint').soft, true)
+  assert.equal(check(report, 'freeze').soft, true)
+  assert.equal(check(report, 'holders').level, 'warn')
+  assert.equal(check(report, 'holders').soft, true)
+  assert.match(check(report, 'holders').detail, /exchanges/)
+  assert.equal(report.verdict.level, 'low')
+  assert.equal(report.verdict.headline, 'No major red flags')
+  assert.ok(report.verdict.score >= 85)
+})
+
+test('extreme concentration is still a red flag even on an established listed token', () => {
+  const report = buildReport(fixture({ coinId: 'some-coin', liquidity: '5000000', top10: '95' }), NOW)
+  assert.equal(check(report, 'holders').level, 'danger')
+  assert.equal(report.verdict.level, 'medium')
+})
+
+test('a listed token with thin liquidity keeps the strict holder check', () => {
+  const report = buildReport(fixture({ coinId: 'small-coin', liquidity: '400000', top10: '70' }), NOW)
+  assert.equal(check(report, 'holders').level, 'danger')
+  assert.equal(check(report, 'holders').soft, undefined)
+})
+
 test('new pool, thin liquidity, concentrated holders and heavy selling are flagged', () => {
   const report = buildReport(
     fixture({ created: '2026-12-06T18:00:00Z', liquidity: '12000', top10: '72', sells: 80, buys: 20 }),

@@ -1,5 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import Clipboard from '@react-native-clipboard/clipboard'
+import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { router } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Animated, Easing, Pressable, StyleSheet, TextInput, View } from 'react-native'
@@ -17,6 +18,7 @@ import { formatPrice } from '@/lib/format'
 import { extractTokenAddress } from '@/lib/parse-scan'
 import { ellipsify } from '@/utils/ellipsify'
 import { CoingeckoAttribution } from './coingecko-attribution'
+import { useClipboardAddress } from './use-clipboard-address'
 import { useClearRecentScans, useRecentScans } from './use-recent-scans'
 import { useTokenCards } from './use-token-cards'
 
@@ -99,6 +101,9 @@ export function ScanFeatureHome() {
   const recent = useRecentScans()
   const clearRecent = useClearRecentScans()
   const cards = useTokenCards(QUICK_SCANS.map((item) => item.mint))
+  const { account } = useMobileWallet()
+  // A token someone just copied in another app is offered in one tap; the user's own wallet never is.
+  const copied = useClipboardAddress([account?.address?.toString()])
 
   function submit(raw: string) {
     const address = extractTokenAddress(raw)
@@ -182,6 +187,33 @@ export function ScanFeatureHome() {
           )}
         </View>
         {error ? <AppText style={styles.error}>{error}</AppText> : null}
+        {copied.address && !input ? (
+          <View style={styles.copied} accessibilityRole="alert">
+            <MaterialIcons name="content-paste-go" size={20} color={c.primaryInk} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <AppText style={styles.copiedTitle}>Address on your clipboard</AppText>
+              <AppText style={styles.copiedSub} numberOfLines={1}>
+                {ellipsify(copied.address, 6)}
+              </AppText>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Check the copied token"
+              hitSlop={6}
+              onPress={() => {
+                const address = copied.address
+                copied.dismiss()
+                if (address) openReport(address)
+              }}
+              style={[styles.pasteButton, { backgroundColor: c.primary }]}
+            >
+              <AppText style={[styles.pasteText, { color: c.onPrimary }]}>Check</AppText>
+            </Pressable>
+            <Pressable accessibilityLabel="Dismiss" hitSlop={10} onPress={copied.dismiss}>
+              <MaterialIcons name="close" size={18} color={c.mut} />
+            </Pressable>
+          </View>
+        ) : null}
       </Rise>
 
       <View style={{ gap: 12 }}>
@@ -236,6 +268,11 @@ export function ScanFeatureHome() {
                       </AppText>
                       <AppText style={[styles.rowSub, { color: tone.fg }]} numberOfLines={1}>
                         {VERDICT_LABEL[item.level]}
+                        {typeof item.prev?.score === 'number' &&
+                        typeof item.score === 'number' &&
+                        item.prev.score !== item.score
+                          ? ` · was ${item.prev.score}`
+                          : ''}
                       </AppText>
                     </View>
                     <View style={[styles.score, { backgroundColor: tone.bg }]}>
@@ -324,6 +361,18 @@ const makeStyles = (c: ThemeColors) =>
     },
     pasteText: { color: c.primaryInk, fontSize: 14, fontWeight: '700', lineHeight: 19 },
     error: { color: c.badFg, fontSize: 13.5, lineHeight: 19 },
+    copied: {
+      alignItems: 'center',
+      backgroundColor: c.primarySoft,
+      borderRadius: 18,
+      flexDirection: 'row',
+      gap: 10,
+      paddingLeft: 14,
+      paddingRight: 12,
+      paddingVertical: 10,
+    },
+    copiedTitle: { color: c.ink, fontSize: 14, fontWeight: '700', lineHeight: 19 },
+    copiedSub: { color: c.mut, fontSize: 13, lineHeight: 18 },
     section: { fontSize: 17, fontWeight: '800', letterSpacing: -0.2, lineHeight: 24 },
     sectionRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
     clear: { color: c.primaryInk, fontSize: 14, fontWeight: '700', lineHeight: 20 },

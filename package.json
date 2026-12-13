@@ -33,6 +33,7 @@
     "start": "expo start",
     "web": "expo start --web",
     "test:server": "npm --prefix server test",
+    "test:app": "node --test test/*.test.mjs",
     "server": "npm --prefix server run dev",
     "typecheck": "tsc --noEmit",
     "build:apk": "eas build --platform android --profile preview"

@@ -13,6 +13,10 @@ const num = (value) => {
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
+/** Context findings on established tokens weigh less and never decide the verdict alone. */
+const SOFT_WEIGHT = 3
+export const ESTABLISHED_LIQUIDITY_USD = 1_000_000
+export const ESTABLISHED_HOLDERS = 10_000
 
 export function formatUsd(value) {
   if (value === null) return 'unknown'
@@ -20,6 +24,12 @@ export function formatUsd(value) {
   if (value >= 1e6) return `$${(value / 1e6).toFixed(2)}M`
   if (value >= 1e3) return `$${(value / 1e3).toFixed(1)}K`
   return `$${value.toFixed(value < 10 ? 2 : 0)}`
+}
+
+/** "2.7%", "12%": one decimal below ten, whole numbers above. */
+export function formatPct(value) {
+  const text = value < 10 ? value.toFixed(1).replace(/\.0$/, '') : value.toFixed(0)
+  return `${text}%`
 }
 
 export function formatAge(ms) {
@@ -84,7 +94,7 @@ export function normalizeWhales(tradeRows, limit = 6) {
   }
 }
 
-export function normalize({ address, token, info, pools, holders, trades, ohlcv }) {
+export function normalize({ address, token, info, pools, holders, trades, ohlcv, chain = null, roundTrip = null }) {
   const t = token?.data?.attributes ?? {}
   const i = info?.data?.attributes ?? {}
 
@@ -170,8 +180,11 @@ export function normalize({ address, token, info, pools, holders, trades, ohlcv 
     volume24hUsd: num(t.volume_usd?.h24),
     gtScore: num(i.gt_score),
     hasInfo: Boolean(info?.data),
-    mintAuthority: i.mint_authority ?? null,
-    freezeAuthority: i.freeze_authority ?? null,
+    // The chain itself is the authority on who controls a mint; Coingecko's copy is the fallback.
+    mintAuthority: chain ? (chain.mintAuthority ? 'yes' : 'no') : (i.mint_authority ?? null),
+    freezeAuthority: chain ? (chain.freezeAuthority ? 'yes' : 'no') : (i.freeze_authority ?? null),
+    chain,
+    roundTrip,
     isHoneypot: i.is_honeypot ?? null,
     holderCount: i.holders?.count ?? null,
     top10Pct: num(distribution?.top_10),
@@ -193,6 +206,12 @@ export function runChecks(n, now = Date.now()) {
   const add = (id, level, title, detail, extra = {}) => checks.push({ id, level, title, detail, ...extra })
   // An established asset listed on Coingecko (USDC, JUP...) legitimately keeps some powers.
   const listed = Boolean(n.coingeckoCoinId)
+  // Widely held, deeply liquid and listed: issuer powers and concentrated holdings are usually
+  // the issuer, exchanges, bridges and pools rather than insiders. Those findings are still shown,
+  // but as context ("soft") that does not by itself push the verdict to "Be careful".
+  const established =
+    listed && (n.liquidityUsd ?? 0) >= ESTABLISHED_LIQUIDITY_USD && (n.holderCount ?? 0) >= ESTABLISHED_HOLDERS
+  const soft = established ? { soft: true } : {}
 
   // 1. Mint authority
   if (n.mintAuthority === null) {
@@ -205,6 +224,7 @@ export function runChecks(n, now = Date.now()) {
       'warn',
       'Issuer can mint new tokens',
       'The issuer can still create new tokens. This is normal for stablecoins and some established projects, but check who controls it.',
+      soft,
     )
   } else {
     add(
@@ -227,6 +247,7 @@ export function runChecks(n, now = Date.now()) {
       'warn',
       'Issuer can freeze accounts',
       'The issuer can freeze token accounts. Regulated stablecoins do this, but it means your balance can be locked.',
+      soft,
     )
   } else {
     add(
@@ -236,6 +257,79 @@ export function runChecks(n, now = Date.now()) {
       'The freeze authority is still active. The creator can lock your tokens so you can buy but never sell.',
       { critical: true },
     )
+  }
+
+  // 2b. Rules built into the token itself (Token-2022 extensions), read from the chain
+  const chain = n.chain
+  if (chain) {
+    const bps = chain.transferFeeBps
+    if (bps !== null && bps > 0) {
+      const pct = formatPct(bps / 100)
+      add(
+        'tax',
+        bps >= 1000 ? 'danger' : 'warn',
+        `${pct} tax on every transfer`,
+        `This fee is built into the token. Every buy, sell and transfer loses ${pct}, on top of normal swap fees.`,
+        bps >= 5000 ? { critical: true } : {},
+      )
+    } else if (bps === 0 && chain.transferFeeAuthority) {
+      add(
+        'tax',
+        'warn',
+        'A transfer tax can be switched on',
+        'There is no fee today, but the issuer keeps the power to add a fee on every transfer of this token.',
+        soft,
+      )
+    } else {
+      add('tax', 'ok', 'No transfer tax', 'The token takes no hidden fee when you buy, sell or send it.')
+    }
+
+    if (chain.nonTransferable) {
+      add(
+        'locked',
+        'danger',
+        'This token cannot be transferred',
+        'It is marked non-transferable on-chain. Anything you receive cannot be sent or sold.',
+        { critical: true },
+      )
+    }
+    if (chain.permanentDelegate) {
+      if (listed) {
+        add(
+          'delegate',
+          'warn',
+          'Issuer can move or burn balances',
+          'A permanent delegate is set. Regulated issuers use it for compliance, but it means they can take tokens out of any wallet.',
+          soft,
+        )
+      } else {
+        add(
+          'delegate',
+          'danger',
+          'Creator can take your tokens back',
+          'A permanent delegate is set on this token. Whoever controls it can move or burn the tokens in your wallet at any time.',
+          { critical: true },
+        )
+      }
+    }
+    if (chain.defaultFrozen) {
+      add(
+        'frozen',
+        listed ? 'warn' : 'danger',
+        'New holders start frozen',
+        'Accounts for this token are frozen until the issuer unfreezes them, so you may be unable to sell what you buy.',
+        listed ? soft : { critical: true },
+      )
+    }
+    if (chain.transferHook) {
+      add(
+        'hook',
+        'warn',
+        'Custom code runs on every transfer',
+        'A transfer hook program is attached. It can add conditions to transfers, including blocking them.',
+        soft,
+      )
+    }
   }
 
   // 3. Honeypot flag
@@ -249,6 +343,53 @@ export function runChecks(n, now = Date.now()) {
     )
   } else if (n.isHoneypot === false || n.isHoneypot === 'no') {
     add('honeypot', 'ok', 'Not flagged as a honeypot', 'No honeypot behaviour has been detected.')
+  }
+
+  // 3b. Round trip: price a small buy and the sale of what it returns
+  const rt = n.roundTrip
+  if (rt?.status === 'no_sell_route') {
+    add(
+      'exit',
+      'danger',
+      'No way to sell right now',
+      'A buy can be priced for this token, but selling the same amount back cannot. If you cannot sell, your money is stuck. This is how honeypots behave.',
+      { critical: true },
+    )
+  } else if (rt?.status === 'no_buy_route') {
+    add(
+      'exit',
+      'unknown',
+      'No swap route found',
+      'Jupiter could not price a trade for this token right now, so we could not test buying and selling it.',
+    )
+  } else if (rt?.status === 'ok') {
+    const loss = rt.lossPct
+    const sol = (lamports) => (lamports / 1e9).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')
+    const sample = `A test quote: ${sol(rt.inLamports)} SOL in, ${sol(rt.backLamports)} SOL back if you sell straight away.`
+    if (loss >= 30) {
+      add(
+        'exit',
+        'danger',
+        `Selling straight back loses ${formatPct(loss)}`,
+        `${sample} That gap comes from token taxes, thin liquidity or both, and it is money you lose the moment you buy.`,
+      )
+    } else if (loss >= 10) {
+      add(
+        'exit',
+        'warn',
+        `Selling straight back loses ${formatPct(loss)}`,
+        `${sample} Expect to give up that much to fees, price impact and any token tax.`,
+      )
+    } else {
+      add(
+        'exit',
+        'ok',
+        loss < 0.1
+          ? 'You can sell it (round trip costs under 0.1%)'
+          : `You can sell it (round trip costs ${formatPct(loss)})`,
+        `${sample} This covers swap fees, price impact and any token tax.`,
+      )
+    }
   }
 
   // 4. Liquidity
@@ -354,7 +495,17 @@ export function runChecks(n, now = Date.now()) {
     const pct = n.top10Pct
     const count = n.holderCount ? ` across ${n.holderCount.toLocaleString('en-US')} holders` : ''
     const note = ' This can include exchange and pool wallets.'
-    if (pct >= 60) {
+    if (established && pct < 90) {
+      add(
+        'holders',
+        pct >= 35 ? 'warn' : 'ok',
+        `Top 10 wallets hold ${pct.toFixed(0)}%`,
+        pct >= 35
+          ? `For a widely held, listed token${count}, the largest wallets are usually exchanges, bridges and liquidity pools rather than insiders.`
+          : `Supply is reasonably spread out${count}.`,
+        pct >= 35 ? { soft: true } : {},
+      )
+    } else if (pct >= 60) {
       add(
         'holders',
         'danger',
@@ -455,9 +606,9 @@ export function verdictFor(n, checks) {
     }
   }
   const dangers = checks.filter((c) => c.level === 'danger')
-  const warns = checks.filter((c) => c.level === 'warn')
+  const warns = checks.filter((c) => c.level === 'warn' && !c.soft)
   const critical = dangers.some((c) => c.critical)
-  const penalty = checks.reduce((sum, c) => sum + WEIGHTS[c.level] + (c.critical ? 15 : 0), 0)
+  const penalty = checks.reduce((sum, c) => sum + (c.soft ? SOFT_WEIGHT : WEIGHTS[c.level]) + (c.critical ? 15 : 0), 0)
   const score = Math.max(0, Math.min(100, 100 - penalty))
 
   let level = 'low'

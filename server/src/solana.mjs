@@ -51,6 +51,48 @@ export function parseTokenAccounts(entries, program) {
   return rows
 }
 
+/** Mainnet epochs are a fixed 432,000 slots, so the epoch follows from the slot the data was read at. */
+const SLOTS_PER_EPOCH = 432_000
+
+/**
+ * The on-chain rules of a token, from a jsonParsed getAccountInfo result of its mint.
+ * Token-2022 mints can carry extensions that tax, block or claw back transfers.
+ * Returns null when the account is missing or is not a token mint.
+ */
+export function parseMint(result) {
+  const value = result?.value
+  const parsed = value?.data?.parsed
+  if (!value || parsed?.type !== 'mint' || !parsed.info) return null
+  if (value.owner !== TOKEN_PROGRAM && value.owner !== TOKEN_2022_PROGRAM) return null
+  const info = parsed.info
+  const extensions = new Map((info.extensions ?? []).map((ext) => [ext?.extension, ext?.state ?? {}]))
+  const epoch = Math.floor(Number(result?.context?.slot ?? 0) / SLOTS_PER_EPOCH)
+
+  let transferFeeBps = null
+  let transferFeeAuthority = null
+  const fee = extensions.get('transferFeeConfig')
+  if (fee) {
+    const newer = fee.newerTransferFee ?? null
+    const older = fee.olderTransferFee ?? null
+    const active = newer && epoch >= Number(newer.epoch ?? 0) ? newer : (older ?? newer)
+    const bps = Number(active?.transferFeeBasisPoints)
+    transferFeeBps = Number.isFinite(bps) ? bps : null
+    transferFeeAuthority = fee.transferFeeConfigAuthority ?? null
+  }
+
+  return {
+    token2022: value.owner === TOKEN_2022_PROGRAM,
+    mintAuthority: info.mintAuthority ?? null,
+    freezeAuthority: info.freezeAuthority ?? null,
+    transferFeeBps,
+    transferFeeAuthority,
+    permanentDelegate: extensions.get('permanentDelegate')?.delegate ?? null,
+    transferHook: extensions.get('transferHook')?.programId ?? null,
+    nonTransferable: extensions.has('nonTransferable'),
+    defaultFrozen: extensions.get('defaultAccountState')?.accountState === 'frozen',
+  }
+}
+
 export function createSolana({ urls, fetchImpl = fetch, timeoutMs = 12000 }) {
   const endpoints = [...new Set(urls.filter(Boolean))]
 
@@ -114,6 +156,10 @@ export function createSolana({ urls, fetchImpl = fetch, timeoutMs = 12000 }) {
           ...parseTokenAccounts(token2022?.value, TOKEN_2022_PROGRAM),
         ]
       }),
+
+    /** On-chain rules of a token mint (authorities and Token-2022 extensions), or null if it is not a mint. */
+    mintInfo: (mint) =>
+      withFallback(async (url) => parseMint(await call(url, 'getAccountInfo', [mint, { encoding: 'jsonParsed' }]))),
 
     /** A recent blockhash plus the slot it was read at (Mobile Wallet Adapter's minContextSlot). */
     latestBlockhash: () =>

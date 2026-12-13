@@ -5,7 +5,8 @@
  *   GET  /health
  *   GET  /.well-known/assetlinks.json -> Digital Asset Links, so wallets can verify the app's identity
  *   GET  /icon.png                    -> app icon shown by the wallet when connecting
- *   GET  /v1/scan/:address           -> plain-language risk report (Coingecko API)
+ *   GET  /v1/scan/:address           -> plain-language risk report (Coingecko API, plus a Jupiter sell
+ *                                       check and the token's on-chain rules from Solana)
  *   GET  /v1/order?mint&amount&taker[&pay=SOL|SKR][&slippageBps] -> quote + unsigned swap tx (Jupiter)
  *        (`lamports` is accepted as the old name for `amount`; amounts are in the pay token's smallest unit)
  *   GET  /v1/xray/:address           -> read a wallet from Solana and risk-check its holdings
@@ -20,6 +21,7 @@
  */
 import { isSolanaAddress } from './address.mjs'
 import { UpstreamError } from './coingecko.mjs'
+import { probeRoundTrip } from './exit-check.mjs'
 import { SKR_MINT, SOL_MINT } from './jupiter.mjs'
 import { buildReport } from './risk.mjs'
 
@@ -51,11 +53,41 @@ export function createApp({
   cleanupLimit = 40,
   xrayMinValueUsd = 1,
   cacheTtlMs = 45_000,
+  exitCacheTtlMs = 10 * 60_000,
+  exitRetryMs = 60_000,
+  exitDeadlineMs = 4500,
+  chainDeadlineMs = 4000,
   rateLimitPerMinute = 40,
   now = () => Date.now(),
 }) {
   const cache = new Map()
+  const exitCache = new Map()
   const hits = new Map()
+
+  /** Resolve to null instead of waiting longer than `ms` for a nice-to-have lookup. */
+  function within(ms, promise) {
+    let timer
+    const deadline = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), ms)
+    })
+    return Promise.race([promise.catch(() => null), deadline]).finally(() => clearTimeout(timer))
+  }
+
+  /** The sell probe costs two Jupiter quotes, so its answer is kept longer than the report itself. */
+  async function roundTripFor(address) {
+    const cached = exitCache.get(address)
+    // An unanswered probe (rate limit, outage) is not retried straight away, to leave room for real swaps.
+    if (cached && now() - cached.at < (cached.result ? exitCacheTtlMs : exitRetryMs)) return cached.result
+    const result = await probeRoundTrip(jupiter, address, { deadlineMs: exitDeadlineMs })
+    exitCache.delete(address)
+    exitCache.set(address, { at: now(), result })
+    if (exitCache.size > 500) exitCache.delete(exitCache.keys().next().value)
+    return result
+  }
+
+  /** On-chain token rules. A missing or slow RPC only means those checks are left out. */
+  const chainFor = (address) =>
+    typeof solana?.mintInfo === 'function' ? within(chainDeadlineMs, solana.mintInfo(address)) : Promise.resolve(null)
 
   function limited(ip) {
     const t = now()
@@ -69,9 +101,13 @@ export function createApp({
     return entry.count > rateLimitPerMinute
   }
 
-  async function scan(address) {
+  /**
+   * `withExit` adds the "can I sell it?" probe. Wallet X-ray scans many tokens at once and skips it,
+   * so a report cached without the probe is not reused when a full report is asked for.
+   */
+  async function scan(address, { withExit = true } = {}) {
     const cached = cache.get(address)
-    if (cached && now() - cached.at < cacheTtlMs) return cached.report
+    if (cached && now() - cached.at < cacheTtlMs && (!withExit || cached.exitTried)) return cached.report
 
     const missing = []
     let token
@@ -82,10 +118,17 @@ export function createApp({
       else throw error
     }
 
-    let report
+    let raw
     if (!token) {
-      report = buildReport({ address, token: null }, now())
+      raw = { address, token: null }
     } else {
+      // Both run alongside the Coingecko calls, each with its own deadline, so they never hold a report up for long.
+      // Wallet X-ray never starts a probe of its own, but reuses a recent one so both screens agree.
+      const knownExit = exitCache.get(address)
+      const roundTripPromise = withExit
+        ? roundTripFor(address)
+        : Promise.resolve(knownExit?.result && now() - knownExit.at < exitCacheTtlMs ? knownExit.result : null)
+      const chainPromise = chainFor(address)
       const [info, pools, holders, tokenCandles] = await Promise.all([
         optional('token_info', missing, () => coingecko.tokenInfo(address)),
         optional('pools', missing, () => coingecko.tokenPools(address)),
@@ -95,17 +138,21 @@ export function createApp({
       const mainPool = [...(pools?.data ?? [])].sort(
         (a, b) => Number(b.attributes?.reserve_in_usd ?? 0) - Number(a.attributes?.reserve_in_usd ?? 0),
       )[0]
-      const [trades, poolCandles] = await Promise.all([
+      const [trades, poolCandles, chain, roundTrip] = await Promise.all([
         mainPool ? optional('trades', missing, () => coingecko.poolTrades(mainPool.attributes.address, address)) : null,
         // The token-level chart needs a paid plan; the pool-level one works everywhere.
         !tokenCandles && mainPool
           ? optional('chart', missing, () => coingecko.poolOhlcv(mainPool.attributes.address, address))
           : null,
+        chainPromise,
+        roundTripPromise,
       ])
-      report = buildReport({ address, token, info, pools, holders, trades, ohlcv: tokenCandles ?? poolCandles }, now())
+      raw = { address, token, info, pools, holders, trades, ohlcv: tokenCandles ?? poolCandles, chain, roundTrip }
     }
+    const at = now()
+    const report = buildReport(raw, at)
     report.missing = missing
-    cache.set(address, { at: now(), report })
+    cache.set(address, { at, report, exitTried: withExit })
     if (cache.size > 500) cache.delete(cache.keys().next().value)
     return report
   }
@@ -180,10 +227,11 @@ export function createApp({
       .slice(0, scanLimit)
     await mapLimited(toScan, 3, async (token) => {
       try {
-        const report = await scan(token.mint)
+        const report = await scan(token.mint, { withExit: false })
         if (!report.found) return
         token.verdict = { level: report.verdict.level, score: report.verdict.score, headline: report.verdict.headline }
-        const worst = report.checks.find((c) => c.level === 'danger') ?? report.checks.find((c) => c.level === 'warn')
+        const worst =
+          report.checks.find((c) => c.level === 'danger') ?? report.checks.find((c) => c.level === 'warn' && !c.soft)
         token.topIssue = worst?.title ?? null
       } catch {
         // Leave this holding unscanned; the app offers a tap-through to scan it on its own.

@@ -22,14 +22,17 @@ Light and dark themes are both available (Settings, Appearance).
 ## How it works
 
 1. **Open.** Connect your wallet through Mobile Wallet Adapter, or continue without one. Scanning and X-ray need no wallet; buying, clean-up and Seeker verification do.
-2. **Scan.** The camera reads a QR code. TokenLens understands bare mint addresses, Solana Pay URIs (`solana:...?spl-token=<mint>`) and links from explorers, DEXes and launchpads. You can also paste from the clipboard.
+2. **Scan.** The camera reads a QR code. TokenLens understands bare mint addresses, Solana Pay URIs (`solana:...?spl-token=<mint>`) and links from explorers, DEXes and launchpads. You can also paste from the clipboard, and when you return to the app with a token address copied from a chat or a website, TokenLens offers to check it in one tap.
 3. **Read the verdict.** A score gauge and one headline say _No major red flags_, _Be careful_ or _High risk_, with a 0 to 100 safety score and a one-sentence reason. Below it, every check is explained without jargon, worst first.
-4. **See the market.** A touch-to-read price chart for the last three days, the biggest recent buys and sells, and a warning when one wallet is doing most of the selling.
-5. **X-ray a wallet.** Paste or scan any wallet address (or use your own) and TokenLens checks every token in it at once, showing how much of the wallet's value sits in high-risk tokens. It is read-only: balances are read from Solana and nothing is signed.
-6. **Clean up your wallet.** In your own wallet's X-ray, TokenLens finds empty token accounts and spam tokens that have no market anywhere. You choose what to remove; it burns the spam, closes the accounts and returns the rent (about 0.002 SOL each) to you, in transactions your wallet signs and sends.
-7. **Seeker.** One-tap SKR check on the home screen, pay with SOL or SKR when buying, and Seeker Genesis Token verification in Settings: a signed sign-in proves you own the wallet, the server checks the token onchain, and verified Seeker owners get a deeper X-ray (25 tokens fully checked instead of 10).
-8. **Buy.** Pick an amount in SOL or SKR, see what you get and the price impact, and approve the swap in your wallet. Unless a token has no major red flags, the Buy button is deliberately calm and points back to the flags; for high-risk tokens you must tick an acknowledgement first.
-9. **Real token logos, light and dark.** Every token shows its own logo from Coingecko, matched by mint address, with a lettered fallback when a token has none. Light and dark themes are chosen in Settings.
+4. **Can I sell it?** Before you buy, TokenLens prices a small buy (0.1 SOL) and the sale of exactly what that buy returns, through Jupiter and without touching a wallet. If the buy can be priced and the sale cannot, the report says _No way to sell right now_ and the token is high risk: that is how honeypots behave. Otherwise it shows how much comes back, so taxes and thin liquidity are visible as one number.
+5. **Hidden token rules.** The token's mint is read from Solana. For Token-2022 tokens, TokenLens flags a built-in transfer tax (and its size), a permanent delegate that can move or burn your balance, accounts that start frozen, transfer hooks and non-transferable tokens. Mint and freeze authority come from the chain too.
+6. **What changed since last time.** Scan a token again later and the report shows how the score, liquidity and price moved since your previous check, and says so plainly when it got riskier. Recent scans on the home screen show the earlier score.
+7. **See the market.** A touch-to-read price chart for the last three days, the biggest recent buys and sells, and a warning when one wallet is doing most of the selling.
+8. **X-ray a wallet.** Paste or scan any wallet address (or use your own) and TokenLens checks every token in it at once, showing how much of the wallet's value sits in high-risk tokens. It is read-only: balances are read from Solana and nothing is signed.
+9. **Clean up your wallet.** In your own wallet's X-ray, TokenLens finds empty token accounts and spam tokens that have no market anywhere. You choose what to remove; it burns the spam, closes the accounts and returns the rent (about 0.002 SOL each) to you, in transactions your wallet signs and sends.
+10. **Seeker.** One-tap SKR check on the home screen, pay with SOL or SKR when buying, and Seeker Genesis Token verification in Settings: a signed sign-in proves you own the wallet, the server checks the token onchain, and verified Seeker owners get a deeper X-ray (25 tokens fully checked instead of 10).
+11. **Buy.** Pick an amount in SOL or SKR, see what you get and the price impact, and approve the swap in your wallet. Unless a token has no major red flags, the Buy button is deliberately calm and points back to the flags; for high-risk tokens you must tick an acknowledgement first.
+12. **Real token logos, light and dark.** Every token shows its own logo from Coingecko, matched by mint address, with a lettered fallback when a token has none. Light and dark themes are chosen in Settings.
 
 ## How Coingecko API is used
 
@@ -45,7 +48,7 @@ Coingecko API onchain data drives every part of the report. The app never calls 
 | Price chart (72 hours)                                                       | `tokens/{address}/ohlcv/hour` (falls back to `pools/{pool}/ohlcv/hour`) | `ohlcv_list`                                                                                                                       |
 | Wallet X-ray values, token logos and prices on the home screen               | `tokens/multi/{addresses}`                                              | `price_usd`, `image_url`, `symbol`, `name`, `total_reserve_in_usd`                                                                 |
 
-The scoring logic is in [`server/src/risk.mjs`](server/src/risk.mjs) and is unit tested in [`server/test/risk.test.mjs`](server/test/risk.test.mjs). If an endpoint is unavailable (for example `top_holders` on a plan that does not include it), that check is reported as "unknown" and lowers the score slightly; it is never shown as a pass.
+The scoring logic is in [`server/src/risk.mjs`](server/src/risk.mjs) and is unit tested in [`server/test/risk.test.mjs`](server/test/risk.test.mjs). If an endpoint is unavailable (for example `top_holders` on a plan that does not include it), that check is reported as "unknown" and lowers the score slightly; it is never shown as a pass. The sell check and the on-chain token rules are tested in [`server/test/exit.test.mjs`](server/test/exit.test.mjs).
 
 Data is attributed on every screen that shows it, following the [attribution guide](https://brand.coingecko.com/resources/attribution-guide): see [`components/scan/coingecko-attribution.tsx`](components/scan/coingecko-attribution.tsx).
 
@@ -57,8 +60,10 @@ Data is attributed on every screen that shows it, following the [attribution gui
 - **Wallet clean-up.** Builds SPL Token and Token-2022 `BurnChecked` and `CloseAccount` instructions (`lib/cleanup-tx.ts`) and sends them with Mobile Wallet Adapter's `signAndSendTransactions`; the rent returns to the owner. Only empty accounts and tokens with no market are offered, and burning needs an explicit confirmation.
 - **Seeker Genesis Token.** Sign In With Solana with a single-use server nonce, signature verified on the server (ed25519), then an onchain check that the wallet holds a Token-2022 token in the Seeker Genesis group (`server/src/seeker.mjs`), following Solana Mobile's "detecting Seeker users" guide.
 - **SKR.** SKR can be scanned in one tap and used to pay for swaps (Jupiter routes SKR to the chosen token).
+- **Sell check.** For every report the proxy asks Jupiter's Swap API for two quotes with no wallet attached: SOL to the token, then that exact amount back to SOL (`server/src/exit-check.mjs`). A rate limit or outage leaves the check out; it is never reported as "cannot sell".
+- **Token-2022 rules.** `getAccountInfo` on the mint (`server/src/solana.mjs`, `parseMint`) reads authorities and the transfer-fee, permanent-delegate, default-account-state, transfer-hook and non-transferable extensions, using the fee that is in force for the current epoch.
 - **Swap.** The proxy asks Jupiter's Swap API for an order (SOL to the scanned token), the wallet signs it, and the proxy submits the signed transaction to Jupiter's `/execute`, which lands and confirms it on mainnet.
-- **Phone-only features.** Camera QR scanning with torch (`expo-camera`), haptic feedback on scan and on swap result, clipboard paste, and local scan history.
+- **Phone-only features.** Camera QR scanning with torch (`expo-camera`), haptic feedback on scan and on swap result, clipboard paste and detection, and local scan history with change tracking.
 - **Native app.** Expo / React Native with a native Android build. It is not a wrapped web app.
 
 ## Project layout
@@ -88,13 +93,13 @@ Check it: `curl http://localhost:8787/v1/scan/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbK
 
 To deploy, push this repo to GitHub and create a Render Blueprint from it (`render.yaml` is included), or use the `server/Dockerfile` on any host. Set `COINGECKO_API_KEY` in the host's environment settings. The app needs the proxy on an `https://` URL.
 
-| Variable            | Required    | Purpose                                                                                                                                      |
-| ------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `COINGECKO_API_KEY` | yes         | Your Coingecko API key                                                                                                                       |
-| `COINGECKO_PLAN`    | no          | `pro` (default; Analyst and other paid plans) or `demo`                                                                                      |
-| `JUPITER_API_KEY`   | no          | Raises Jupiter's rate limit; keyless works at a low rate                                                                                     |
-| `SOLANA_RPC_URL`    | recommended | Mainnet RPC URL with its key, used by Wallet X-ray to read balances. Falls back to the public RPC, then to the phone reading balances itself |
-| `PORT`              | no          | Defaults to `8787`                                                                                                                           |
+| Variable            | Required    | Purpose                                                                                                                                                                                      |
+| ------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `COINGECKO_API_KEY` | yes         | Your Coingecko API key                                                                                                                                                                       |
+| `COINGECKO_PLAN`    | no          | `pro` (default; Analyst and other paid plans) or `demo`                                                                                                                                      |
+| `JUPITER_API_KEY`   | no          | Raises Jupiter's rate limit; keyless works at a low rate                                                                                                                                     |
+| `SOLANA_RPC_URL`    | recommended | Mainnet RPC URL with its key, used by Wallet X-ray to read balances and by reports to read a token's on-chain rules. Falls back to the public RPC, then to the phone reading balances itself |
+| `PORT`              | no          | Defaults to `8787`                                                                                                                                                                           |
 
 ### 2. Build the APK
 
@@ -131,6 +136,7 @@ Install the APK on a Seeker, any Android phone, or an emulator, together with a 
 npm run typecheck           # TypeScript
 npm run lint:check          # ESLint
 npm run test:server         # proxy and risk engine unit tests
+npm run test:app            # scan history and change tracking
 ```
 
 ## Security notes
