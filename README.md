@@ -5,7 +5,7 @@ A native Android app for Solana Seeker. Point the camera at a token QR code (or 
 Built for the **Seeker Mobile Apps** track of the Long Tail hackathon (Coingecko API x Superteam), started from the official `expo-web3js-wallet` Solana Mobile template.
 
 - **APK:** [download the latest release](https://github.com/Ankita-Gajera/tokenlens/releases/latest)
-- **Demo video:** [watch on Google Drive](https://drive.google.com/file/d/1Zm7rkimvYDFZGwWZfJO2xULWFNa6PNPz/view) (77 seconds)
+- **Demo video:** [watch on Google Drive](https://drive.google.com/file/d/10B_GHWtkm3cgIZrzCb0nGBRwU4KIU5Ou/view) (92 seconds)
 
 > **Note for testers:** the backend runs on a free instance that sleeps when idle. The app wakes it as soon as it opens, but the first scan after a quiet period can still take up to a minute. Later scans are fast.
 
